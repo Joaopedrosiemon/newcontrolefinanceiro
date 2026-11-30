@@ -339,6 +339,7 @@ body.chart-fullscreen-open{overflow:hidden;}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.27.0/plotly.min.js"></script>
+<link rel="stylesheet" href="recursos.css"/>
 </head>
 <body>
 
@@ -371,6 +372,8 @@ body.chart-fullscreen-open{overflow:hidden;}
 <div class="tabs">
   <button class="tab active" onclick="switchTab('lancamento')">Novo Lançamento</button>
   <button class="tab" onclick="switchTab('parcelado')">Compra Parcelada</button>
+  <button class="tab" onclick="switchTab('faturas')">💳 Faturas</button>
+  <button class="tab" onclick="switchTab('revisar')">✏️ Revisar</button>
   <button class="tab" onclick="switchTab('historico')">Histórico</button>
   <button class="tab" onclick="switchTab('analise')">📊 Análise</button>
   <button class="tab" onclick="switchTab('orcamento')">💰 Orçamento</button>
@@ -411,7 +414,7 @@ body.chart-fullscreen-open{overflow:hidden;}
       <div class="field">
         <label>Data</label>
         <div class="date-stepper">
-          <input type="date" id="txn-date"/>
+          <input type="date" id="txn-date" onchange="aoMudarFonteLancamento(true)"/>
           <div class="date-step-group">
             <button type="button" class="date-step-btn" onclick="stepDate('txn-date',-1)" title="Dia anterior">−</button>
             <button type="button" class="date-step-btn" onclick="stepDate('txn-date',1)" title="Dia seguinte">+</button>
@@ -424,9 +427,10 @@ body.chart-fullscreen-open{overflow:hidden;}
       </div>
       <div class="field">
         <label>Fonte</label>
-        <select id="txn-source"></select>
+        <select id="txn-source" onchange="aoMudarFonteLancamento()"></select>
       </div>
     </div>
+    <div class="fx-dica" id="txn-fatura-hint"></div>
     <div class="field" style="margin-top:10px;max-width:200px;">
       <label>Status</label>
       <select id="txn-status">
@@ -456,7 +460,7 @@ body.chart-fullscreen-open{overflow:hidden;}
         <input type="text" id="prc-desc" placeholder="Ex: Celular Samsung A55" oninput="updatePreview()"/>
       </div>
       <div class="field">
-        <label>Data da primeira parcela</label>
+        <label>Data da compra (1ª parcela)</label>
         <div class="date-stepper">
           <input type="date" id="prc-date" oninput="updatePreview()"/>
           <div class="date-step-group">
@@ -497,8 +501,19 @@ body.chart-fullscreen-open{overflow:hidden;}
   <!-- COMPRAS REGISTRADAS -->
   <div class="card" id="purchases-card">
     <div class="card-title">Compras parceladas registradas</div>
+    <div id="parcelas-aviso"></div>
     <div id="purchases-list"><div class="empty"><div class="empty-icon">🛍️</div>Nenhuma compra parcelada ainda.</div></div>
   </div>
+</div>
+
+<!-- ======================== FATURAS ======================== -->
+<div class="panel" id="panel-faturas">
+  <div id="faturas-root"></div>
+</div>
+
+<!-- ======================== REVISAR ======================== -->
+<div class="panel" id="panel-revisar">
+  <div id="revisar-root"></div>
 </div>
 
 <!-- ======================== HISTÓRICO ======================== -->
@@ -508,8 +523,7 @@ body.chart-fullscreen-open{overflow:hidden;}
       <input type="text" id="search" placeholder="Buscar descrição..." oninput="histPage=0;renderHistory()" style="flex:1;min-width:160px;"/>
       <button class="btn btn-outline btn-sm" id="btn-clear-filters" style="display:none" onclick="clearAllFilters()">✕ Limpar filtros</button>
       <button class="btn btn-outline btn-sm" onclick="exportCSV()" title="Exportar histórico como CSV">⬇ Exportar</button>
-      <button class="btn btn-outline btn-sm" onclick="document.getElementById('csv-import-input').click()" title="Importar CSV">⬆ Importar CSV</button>
-      <input type="file" id="csv-import-input" accept=".csv" style="display:none" onchange="importCSV(this)"/>
+      <button class="btn btn-outline btn-sm" onclick="abrirImportacao()" title="Importar extrato ou fatura do banco (CSV/OFX)">⬆ Importar extrato</button>
     </div>
     <div id="active-filter-chips" class="filter-chips"></div>
     <div class="table-wrap">
@@ -968,8 +982,9 @@ const CATEGORIES_DESPESA = [
 const CATEGORIES_RECEITA = [
   'GMAD','Apoio JG','Agência','Imediata Planejados','Outros'
 ];
+// Lista viva: os cartões cadastrados na aba Faturas entram aqui (atualizarFontes, em recursos.js).
 const SOURCES = [
-  'Neon Crédito','Neon Débito','Nubank Débito',
+  'Neon Crédito','Neon Débito','Nubank Crédito','Nubank Débito',
   'iFood Benefícios','Pix','Dinheiro','Outro'
 ];
 
@@ -1080,10 +1095,18 @@ async function init() {
   document.getElementById('prc-date').value = today;
   document.getElementById('saldo-date').value = today;
 
-  // Load legacy (embedded) + new (storage)
-  const newTxns = await getNewTransactions();
-  // Garante id estável em todos (legacy ganha id sintético; nunca é persistido)
-  allTxns = [...LEGACY_DATA.map((t,i) => ({ ...t, id: t.id || `legacy_${i}` })), ...newTxns];
+  // Cartões, faturas pagas, legado excluído e regras da importação
+  await carregarAjustes();
+
+  // Legado (embutido) + novos (Firestore). Legado editado: a versão salva vale e a
+  // embutida sai (mesmo id, ou id anotado em ajustes.legadoExcluido). Excluído não volta.
+  const newTxns = dedupePorId(await getNewTransactions());
+  const salvos = new Set(newTxns.map(t => t.id));
+  const excluidos = new Set(ajustes.legadoExcluido);
+  allTxns = [
+    ...LEGACY_DATA.map((t,i) => ({ ...t, id: t.id || `legacy_${i}` })).filter(l => !salvos.has(l.id) && !excluidos.has(l.id)),
+    ...newTxns,
+  ];
   if (newTxns.length > 0) {
     showToast(`${newTxns.length} lançamentos novos carregados.`, 'success');
   }
@@ -1091,10 +1114,12 @@ async function init() {
   allPurchases = await getPurchases();
   allSaldos = await getSaldos();
 
+  preencherAnos();
   updateHeader();
   renderHistory();
   updateThIndicators();
   renderPurchasesList();
+  aoMudarFonteLancamento();
 }
 
 // =================== CATEGORIES ===================
@@ -1112,7 +1137,9 @@ function populateCatSelect(id, type) {
 function populateSourceSelects() {
   ['txn-source','prc-source'].forEach(id => {
     const el = document.getElementById(id);
+    const atual = el.value;
     el.innerHTML = SOURCES.map(s => `<option value="${s}">${s}</option>`).join('');
+    if (atual && SOURCES.includes(atual)) el.value = atual;
   });
 }
 
@@ -1137,13 +1164,14 @@ function clearTxnForm() {
 async function saveTxn() {
   const date = document.getElementById('txn-date').value;
   const value = parseFloat(document.getElementById('txn-value').value);
-  const desc = document.getElementById('txn-desc').value.trim();
+  const desc = _toTitlePt(document.getElementById('txn-desc').value);
   const cat = document.getElementById('txn-cat').value || selectedCat;
   if (!cat) { showToast('Selecione uma categoria.', 'error'); return; }
   const source = document.getElementById('txn-source').value;
   const status = document.getElementById('txn-status').value;
 
   if (!date || !value || !desc) { showToast('Preencha data, valor e descrição.', 'error'); return; }
+  document.getElementById('txn-desc').value = desc;
 
   // Convert date to DD/MM/YYYY
   const [y,m,d] = date.split('-');
@@ -1154,7 +1182,7 @@ async function saveTxn() {
     date: dateStr,
     description: desc,
     category: cat,
-    value,
+    value: Math.round(value * 100) / 100,
     source,
     type: currentType,
     status,
@@ -1174,7 +1202,8 @@ async function saveTxn() {
   updateHeader();
   renderHistory();
   clearTxnForm();
-  showToast('Lançamento salvo!', 'success');
+  const fat = faturaDe(txn);
+  showToast(fat ? `Lançamento salvo na fatura de ${nomeFatura(fat)}!` : 'Lançamento salvo!', 'success');
 }
 
 // =================== PURCHASE ===================
@@ -1194,28 +1223,31 @@ function updatePreview() {
 
   if (!total || !n || n < 1 || !date) { document.getElementById('prc-preview').style.display = 'none'; return; }
 
-  const parcela = total / n;
-  const [y,m,d] = date.split('-');
+  const parcelas = gerarParcelas({ desc, total, n, dataISO: date, cat, source, purchaseId: 'previa' });
+  const cartao = cartaoDaFonte(source);
 
   let rows = '';
-  for (let i = 0; i < Math.min(n, 4); i++) {
-    const dt = addMonths(new Date(+y, +m-1, +d), i);
+  parcelas.slice(0, 4).forEach(t => {
+    const fat = t.fatura ? ` · fatura ${nomeFatura(t.fatura)}` : '';
     rows += `<div class="preview-row">
-      <span>${i+1}/${n} — ${fmtDate(dt)}</span>
-      <span>${fmtCurrency(parcela)}</span>
+      <span>${t.installment} — ${t.date}${fat}</span>
+      <span>${fmtCurrency(t.value)}</span>
     </div>`;
-  }
+  });
   if (n > 4) rows += `<div class="preview-row" style="color:var(--text-3)"><span>... +${n-4} parcelas</span><span></span></div>`;
   rows += `<div class="preview-row"><span>Total comprometido</span><span>${fmtCurrency(total)}</span></div>`;
+  const aviso = cartao && !cartaoConfigurado(cartao)
+    ? `<div class="fx-dica fx-dica-alerta" style="margin-top:8px">Sem os dias de fechamento e vencimento do ${esc(cartao.nome)}, cada parcela fica no mês da data. Configure na aba Faturas.</div>`
+    : '';
 
   document.getElementById('prc-preview').style.display = 'block';
   document.getElementById('preview-content').innerHTML = `
-    <div class="preview-title">Prévia das parcelas — ${desc || 'Compra'} · ${cat} · ${source}</div>
-    ${rows}`;
+    <div class="preview-title">Prévia das parcelas — ${esc(desc || 'Compra')} · ${cat} · ${source}</div>
+    ${rows}${aviso}`;
 }
 
 async function savePurchase() {
-  const desc = document.getElementById('prc-desc').value.trim();
+  const desc = _toTitlePt(document.getElementById('prc-desc').value);
   const total = parseFloat(document.getElementById('prc-total').value);
   const n = parseInt(document.getElementById('prc-n').value);
   const date = document.getElementById('prc-date').value;
@@ -1223,66 +1255,64 @@ async function savePurchase() {
   const source = document.getElementById('prc-source').value;
 
   if (!desc || !total || !n || !date) { showToast('Preencha todos os campos.', 'error'); return; }
+  document.getElementById('prc-desc').value = desc;
 
   const purchaseId = `CC-${Date.now()}`;
-  const parcela = total / n;
   const [y,m,d] = date.split('-');
+  const parcelas = gerarParcelas({ desc, total, n, dataISO: date, cat, source, purchaseId });
 
-  // Save purchase record
-  const purchase = { id: purchaseId, date: `${d}/${m}/${y}`, description: desc, category: cat, total_value: total, installments: n, source };
+  // Grava parcelas e compra juntas: se uma falhar, desfaz as duas.
+  const purchase = { id: purchaseId, date: `${d}/${m}/${y}`, description: desc, category: cat, total_value: Math.round(total * 100) / 100, installments: n, source };
+  const antesTxns = allTxns.length;
+  allTxns.push(...parcelas);
   allPurchases.push(purchase);
   try {
+    await saveTransactions(allTxns);
     await savePurchases(allPurchases);
   } catch(e) {
+    allTxns.splice(antesTxns);
     allPurchases.pop();
+    try { await saveTransactions(allTxns); } catch {}
     showToast('Erro ao salvar compra. Tente novamente.', 'error');
     return;
   }
 
-  // Generate installment transactions
-  for (let i = 0; i < n; i++) {
-    const dt = addMonths(new Date(+y, +m-1, +d), i);
-    const [dd, mm, yy] = [String(dt.getDate()).padStart(2,'0'), String(dt.getMonth()+1).padStart(2,'0'), dt.getFullYear()];
-    allTxns.push({
-      id: `txn_${Date.now()}_${i}`,
-      date: `${dd}/${mm}/${yy}`,
-      description: desc,
-      category: cat,
-      value: parcela,
-      source,
-      type: 'despesa',
-      status: 'pendente',
-      purchase_id: purchaseId,
-      installment: `${i+1}/${n}`,
-      legacy: false
-    });
-  }
-  await saveTransactions(allTxns);
   updateHeader();
   renderHistory();
   renderPurchasesList();
   clearPrcForm();
-  showToast(`${n} parcelas de ${fmtCurrency(parcela)} registradas!`, 'success');
+  const v = parcelas.map(t => t.value);
+  const txt = v[0] === v[v.length-1] ? `${n} parcelas de ${fmtCurrency(v[0])}` : `${n} parcelas (1ª de ${fmtCurrency(v[0])}, demais de ${fmtCurrency(v[v.length-1])})`;
+  showToast(`${txt} registradas!`, 'success');
 }
 
 function renderPurchasesList() {
+  renderAvisoParcelas();
   const el = document.getElementById('purchases-list');
   const nonLegacy = allPurchases.filter(p => p.id);
   if (!nonLegacy.length) {
     el.innerHTML = '<div class="empty"><div class="empty-icon">🛍️</div>Nenhuma compra parcelada ainda.</div>';
     return;
   }
-  el.innerHTML = nonLegacy.map(p => `
+  el.innerHTML = [...nonLegacy].reverse().map(p => {
+    const parc = allTxns.filter(t => t.purchase_id === p.id);
+    const pagas = parc.filter(t => normalizeStatus(t.status) === 'efetivado').length;
+    const prox = parc.filter(t => normalizeStatus(t.status) !== 'efetivado')
+      .sort((a,b) => parseDate(a.date) - parseDate(b.date))[0];
+    const proxTxt = prox ? ` · próxima ${prox.installment}${faturaDe(prox) ? ' na fatura de ' + nomeFatura(faturaDe(prox)) : ' em ' + prox.date}` : (parc.length ? ' · quitada' : '');
+    return `
     <div class="purchase-item">
       <div class="pi-info">
-        <h4>${p.description}</h4>
-        <p>${p.category} · ${p.source} · iniciou ${p.date}</p>
+        <h4>${esc(p.description || '')}</h4>
+        <p>${p.category} · ${esc(p.source || '—')} · compra em ${p.date} · ${pagas}/${parc.length} pagas${proxTxt}</p>
       </div>
       <div class="pi-meta">
         <div class="pi-total">${fmtCurrency(p.total_value)}</div>
         <div class="pi-parcelas">${p.installments}× de ${fmtCurrency(p.total_value/p.installments)}</div>
+        <button class="btn-action btn-delete" style="margin-top:6px" onclick="excluirCompra('${p.id}')">Excluir compra</button>
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
 // =================== SALDO BANCÁRIO ===================
@@ -1747,9 +1777,11 @@ window.addEventListener('scroll', (e) => {
 
 // =================== HEADER ===================
 function updateHeader() {
+  const anoAtual = String(new Date().getFullYear());
+  document.getElementById('hdr-year').textContent = anoAtual;
   const ytd = allTxns.filter(t => {
     const [,m,y] = (t.date||'').split('/');
-    return y === '2026';
+    return y === anoAtual;
   });
   const rec = ytd.filter(t=>t.type==='receita').reduce((s,t)=>s+t.value,0);
   const desp = ytd.filter(t=>t.type==='despesa').reduce((s,t)=>s+t.value,0);
@@ -1807,7 +1839,7 @@ async function importCSV(input) {
   for (let i = 1; i < lines.length; i++) {
     const cols = lines[i].split(';').map(c => c.trim().replace(/^"|"$/g,'').replace(/""/g,'"'));
     const date = cols[idx('data')] || '';
-    const description = cols[idx('descricao')] || '';
+    const description = _toTitlePt(cols[idx('descricao')] || '');
     const category = cols[idx('categoria')] || '';
     const rawVal = (cols[idx('valor')] || '0').replace(/\./g,'').replace(',','.');
     const value = parseFloat(rawVal) || 0;
@@ -1820,8 +1852,8 @@ async function importCSV(input) {
 
     if (!date || !description || !value) continue;
 
-    const key = `${date}|${description}|${value}|${type}`;
-    const duplicate = allTxns.some(t => `${t.date}|${t.description}|${t.value}|${t.type}` === key);
+    const key = `${date}|${_normalizeKey(description)}|${value}|${type}`;
+    const duplicate = allTxns.some(t => `${t.date}|${_normalizeKey(t.description)}|${t.value}|${t.type}` === key);
     if (duplicate) continue;
 
     parsed.push({
@@ -2708,8 +2740,14 @@ function fmtDate(d) {
   return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
 }
 function addMonths(date, n) {
+  // Mesmo dia n meses depois; sem esse dia no mês (29 a 31), o último dia do mês.
+  // O setMonth puro fazia 31/01 + 1 mês virar 03/03 e pular fevereiro.
   const d = new Date(date);
+  const dia = d.getDate();
+  d.setDate(1);
   d.setMonth(d.getMonth() + n);
+  const ultimo = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(dia, ultimo));
   return d;
 }
 function parseDate(str) {
@@ -2724,6 +2762,50 @@ function normalizeStatus(s) {
   return 'pendente';
 }
 function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function _normalizeWhitespace(s) {
+  return String(s || '').replace(/\s+/g, ' ').trim();
+}
+
+function _normalizeKey(s) {
+  // Chave para comparação/dedup: ignora caixa, acentos e múltiplos espaços.
+  return _normalizeWhitespace(s)
+    .toLocaleLowerCase('pt-BR')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function _toTitlePt(s) {
+  const small = new Set(['da','de','do','das','dos','e']);
+  const cleaned = _normalizeWhitespace(s);
+  if (!cleaned) return '';
+
+  return cleaned
+    .split(' ')
+    .map((word, idx) => {
+      if (!word) return word;
+
+      // Preserva siglas curtas (ex.: "MEI", "PJ")
+      if (/^[A-Z]{2,5}$/.test(word)) return word;
+
+      const lower = word.toLocaleLowerCase('pt-BR');
+      if (idx > 0 && small.has(lower)) return lower;
+
+      // Trata hífen e apóstrofo de forma simples: "joao-pedro" / "d'agua"
+      const parts = lower.split('-').map(p => {
+        const ap = p.split("'");
+        return ap.map((seg, j) => {
+          if (!seg) return seg;
+          // d'água -> "d'Água"
+          if (j === 0 && seg === 'd' && ap.length > 1) return 'd';
+          return seg.charAt(0).toLocaleUpperCase('pt-BR') + seg.slice(1);
+        }).join("'");
+      });
+
+      return parts.join('-');
+    })
+    .join(' ');
+}
 
 function showToast(msg, type='') {
   const t = document.getElementById('toast');
@@ -2740,6 +2822,8 @@ function switchTab(name) {
   histPage = 0;
   if (name === 'historico') renderHistory();
   if (name === 'parcelado') renderPurchasesList();
+  if (name === 'faturas') renderFaturas();
+  if (name === 'revisar') renderRevisar();
   if (name === 'analise') setTimeout(renderAnalise, 50);
   if (name === 'orcamento') setTimeout(renderOrcamento, 50);
   if (name === 'saldo') setTimeout(renderSaldo, 50);
@@ -2762,7 +2846,8 @@ function openEditModal(id) {
   populateCatSelect('edit-cat', t.type||'despesa');
   document.getElementById('edit-cat').value = t.category||'';
   const srcEl = document.getElementById('edit-source');
-  srcEl.innerHTML = SOURCES.map(s => `<option value="${s}">${s}</option>`).join('');
+  // Inclui a fonte atual mesmo fora da lista (ex.: "Nubank Ju" do histórico), senão salvar apagava a fonte.
+  srcEl.innerHTML = opcoesFonte(t.source || '');
   srcEl.value = t.source||'';
   document.getElementById('edit-modal').classList.add('open');
 }
@@ -2779,17 +2864,19 @@ function closeEditModal() {
 async function saveEditTxn() {
   const date = document.getElementById('edit-date').value;
   const value = parseFloat(document.getElementById('edit-value').value);
-  const desc = document.getElementById('edit-desc').value.trim();
+  const desc = _toTitlePt(document.getElementById('edit-desc').value);
   const cat = document.getElementById('edit-cat').value;
   const type = document.getElementById('edit-type').value;
   const source = document.getElementById('edit-source').value;
   const status = document.getElementById('edit-status').value;
   if (!date || !value || !desc || !cat) { showToast('Preencha todos os campos obrigatórios.', 'error'); return; }
   if (editingTxnIdx < 0) return;
+  document.getElementById('edit-desc').value = desc;
   const [y,m,d] = date.split('-');
   const original = allTxns[editingTxnIdx];
-  // Se era legacy, promove para não-legacy com novo ID para persistir (id sintético legacy_* não deve ser salvo)
-  const newId = original.legacy ? `txn_${Date.now()}` : (original.id || `txn_${Date.now()}`);
+  // Legado mantém o id (todos os embutidos têm id fixo): ao carregar, a versão salva
+  // substitui a embutida. Com id novo, a embutida voltava e o lançamento duplicava.
+  const newId = original.id || `txn_${Date.now()}`;
   allTxns[editingTxnIdx] = { ...original, id: newId, legacy: false, date: `${d}/${m}/${y}`, description: desc, category: cat, value, type, source, status };
   try {
     await saveTransactions(allTxns);
@@ -2799,8 +2886,7 @@ async function saveEditTxn() {
     return;
   }
   closeEditModal();
-  updateHeader();
-  renderHistory();
+  atualizarTelas();
   showToast('Lançamento atualizado!', 'success');
 }
 
@@ -2808,16 +2894,12 @@ async function deleteTxn(id) {
   if (!confirm('Excluir este lançamento? Esta ação não pode ser desfeita.')) return;
   const idx = allTxns.findIndex(t => t.id === id);
   if (idx < 0) return;
-  const removed = allTxns.splice(idx, 1)[0];
   try {
-    await saveTransactions(allTxns);
+    await excluirLancamentos([allTxns[idx]]);
   } catch(e) {
-    allTxns.splice(idx, 0, removed);
     showToast('Erro ao excluir. Tente novamente.', 'error');
     return;
   }
-  updateHeader();
-  renderHistory();
   showToast('Lançamento excluído.', 'success');
 }
 
@@ -3602,5 +3684,6 @@ function closeCatHistory() {
   document.getElementById('cat-history-modal').classList.remove('open');
 }
 </script>
+<script src="recursos.js"></script>
 </body>
 </html>

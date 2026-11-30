@@ -1,0 +1,106 @@
+/* Cartões e faturas, importação com revisão e tela Revisar (recursos.js) */
+.tabs{overflow-x:auto;}
+.tab{white-space:nowrap;}
+.mc-sub{font-size:11px;color:var(--text-3);margin-top:4px;}
+button[disabled]{opacity:.5;cursor:not-allowed;}
+
+/* Dicas e avisos */
+.fx-dica{font-size:12px;color:var(--text-2);margin-top:8px;min-height:0;}
+.fx-dica:empty{display:none;}
+.fx-dica-alerta{color:#9B6C00;}
+.fx-aviso{display:flex;align-items:center;justify-content:space-between;gap:14px;background:#FFF8E6;border:1px solid #F0DDA8;color:#6B4C00;border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:13px;line-height:1.45;}
+.fx-sub{font-size:12px;color:var(--text-3);}
+
+/* Seletor de modo do Resumo */
+.fx-seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-left:auto;}
+.fx-seg button{border:none;background:var(--card);padding:7px 12px;font-family:'DM Sans',sans-serif;font-size:12px;font-weight:500;color:var(--text-2);cursor:pointer;}
+.fx-seg button.ativo{background:var(--accent);color:#fff;}
+
+/* Faturas */
+.fx-topo{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;}
+.fx-chips{display:flex;gap:6px;flex-wrap:wrap;}
+.fx-cfg{font-size:12px;color:var(--text-3);margin-left:auto;}
+.fx-topo .btn-outline{margin-left:0;}
+.fx-cfg + .btn{margin-left:0;}
+.fx-lista{display:flex;flex-direction:column;gap:8px;}
+.fx-fatura{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;}
+.fx-cab{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;cursor:pointer;}
+.fx-cab:hover{background:#FAFAF8;}
+.fx-mes{font-family:'Playfair Display',serif;font-size:16px;font-weight:500;text-transform:capitalize;}
+.fx-dir{display:flex;align-items:center;gap:12px;flex-shrink:0;}
+.fx-total{font-size:16px;font-weight:600;min-width:110px;text-align:right;}
+.fx-qtd{font-size:11px;color:var(--text-3);min-width:52px;text-align:right;}
+.fx-tag{font-size:11px;padding:2px 9px;border-radius:20px;font-weight:600;background:var(--bg);color:var(--text-2);border:1px solid var(--border);}
+.fx-paga .fx-tag{background:var(--green-bg);color:var(--green);border-color:#B8D9B8;}
+.fx-fechada .fx-tag{background:#FFF8E6;color:#9B6C00;border-color:#F0DDA8;}
+.fx-vencida .fx-tag{background:var(--red-bg);color:var(--red);border-color:#F0B8B8;}
+.fx-aberta .fx-tag{background:var(--accent-light);color:var(--accent-dark);border-color:#E8C4AC;}
+.fx-futura{opacity:.85;}
+.fx-paga .fx-total{color:var(--text-3);}
+.fx-itens{border-top:1px solid var(--border);padding:6px 16px 14px;}
+.fx-itens table{font-size:13px;}
+.fx-itens td,.fx-itens th{padding:7px 8px;}
+.fx-rodape{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:10px;font-size:12px;color:var(--text-2);}
+.fx-rodape span{flex:1;}
+
+/* Cadastro de cartões */
+.cx-tab td{padding:6px 6px;}
+.cx-tab input{width:100%;font-size:13px;padding:7px 9px;}
+
+/* Importação */
+.imp-box{max-width:1180px;width:96%;max-height:92vh;}
+.imp-passo{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;}
+.imp-passo .field{min-width:220px;flex:1;}
+.imp-passo select,.imp-passo input{font-size:13px;}
+.imp-mapa{margin:4px 0 12px;font-size:13px;}
+.imp-mapa summary{cursor:pointer;color:var(--accent);font-weight:500;margin-bottom:8px;}
+.imp-lote{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 10px;}
+.imp-lote select{font-size:12px;padding:6px 9px;}
+.imp-wrap{max-height:52vh;overflow:auto;border:1px solid var(--border);border-radius:10px;}
+.imp-wrap thead th{position:sticky;top:0;background:var(--card);z-index:1;}
+#imp-tabela td{padding:5px 8px;}
+#imp-tabela tr.imp-fora td{opacity:.45;}
+#imp-tabela tr.imp-semcat td{background:#FFFBEA;}
+.imp-motivo{font-size:10px;color:var(--text-3);margin-top:2px;}
+.imp-sit{font-size:10px;font-weight:600;padding:1px 7px;border-radius:20px;margin-right:4px;}
+.imp-sit-existe{background:#EEF2FF;color:#3B4DBF;}
+.imp-sit-pag{background:#FFF8E6;color:#9B6C00;}
+.imp-rodape{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end;margin-top:12px;font-size:13px;color:var(--text-2);}
+.imp-rodape > span:first-child{flex:1;min-width:240px;}
+.imp-lembrar{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:400;cursor:pointer;}
+
+/* Campos editáveis das tabelas (importação e Revisar) */
+.rv-in{border:1px solid transparent;background:transparent;padding:5px 7px;font-size:13px;border-radius:6px;width:100%;min-width:0;}
+.rv-in:hover{border-color:var(--border);background:var(--card);}
+.rv-in:focus{border-color:var(--accent);background:var(--card);}
+select.rv-in{appearance:auto;}
+.rv-valor{width:96px;text-align:right;}
+.rv-data{width:132px;}
+.rv-desc{min-width:180px;}
+
+/* Revisar */
+.rv-chips{display:flex;gap:6px;flex-wrap:wrap;margin:-4px 0 12px;}
+.rv-chips .chip-btn{font-size:12px;padding:5px 11px;}
+.rv-lote{display:none;align-items:center;gap:8px;flex-wrap:wrap;background:var(--accent-light);border:1px solid #E8C4AC;border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:13px;}
+.rv-lote.ativo{display:flex;position:sticky;top:64px;z-index:5;}
+.rv-lote select{font-size:12px;padding:6px 9px;}
+.rv-tab td{padding:4px 6px;}
+.rv-tab th{padding:8px 6px;}
+.rv-tab tr.rv-marcada td{background:var(--accent-light);}
+.rv-marcas{display:flex;gap:4px;flex-wrap:wrap;padding-left:7px;}
+.rv-marcas:empty{display:none;}
+.rv-alerta{font-size:10px;font-weight:600;padding:1px 7px;border-radius:20px;background:#FFF8E6;color:#9B6C00;}
+.rv-st-pendente{color:#9B6C00;font-weight:500;}
+.rv-st-efetivado{color:#3B4DBF;}
+.rv-sinal{display:inline-block;width:16px;text-align:center;cursor:pointer;font-weight:700;border-radius:4px;}
+.rv-sinal:hover{background:var(--bg);}
+.rv-salvo{font-size:12px;color:var(--green);min-width:70px;text-align:right;}
+
+@media (max-width:700px){
+  .summary-grid{grid-template-columns:1fr 1fr;}
+  .fx-seg{margin-left:0;}
+  .fx-cab{flex-direction:column;align-items:flex-start;}
+  .fx-dir{width:100%;justify-content:space-between;}
+  .fx-aviso{flex-direction:column;align-items:flex-start;}
+  .rv-lote.ativo{top:0;}
+}
