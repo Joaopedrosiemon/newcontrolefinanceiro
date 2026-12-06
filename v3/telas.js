@@ -39,6 +39,7 @@ function telaInicio() {
   const lims = limites(), limTot = Object.values(lims).reduce((a, b) => a + (+b || 0), 0);
   const diasMes = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate();
   const proj = hoje.getDate() >= 3 ? gasto / hoje.getDate() * diasMes : null;
+  const inv = investidoEntre(ini, hoje);
   const pct = limTot ? gasto / limTot : 0;
 
   const avisos = [];
@@ -90,7 +91,7 @@ function telaInicio() {
     <div class="grid">
       <div class="card c8">
         <div class="card-tit"><h3>${capitalizar(MESES[hoje.getMonth()])}</h3><button class="acao" onclick="S.ana.modo='mes';S.ana.mes='${mes}';irPara('analise')">Detalhes ›</button></div>
-        <div class="kpi-rot">Gastos pessoais</div>
+        <div class="kpi-rot">Gastos pessoais${inv ? ` <span class="tiny">· fora daqui: ${moeda0(inv)} em ${esc(catsFora().filter(c => catsDo('despesa').includes(c)).join(', ') || 'investimento')}</span>` : ''}</div>
         <div class="hero num">${moeda(gasto)}</div>
         ${limTot ? `<div style="margin:12px 0 6px" class="prog ${pct > 1 ? 'estouro' : pct > .85 ? 'alerta' : ''}"><i style="width:${Math.min(100, pct * 100)}%"></i></div>
         <div class="tiny">${Math.round(pct * 100)}% do orçamento de ${moeda0(limTot)}${proj ? ` · no ritmo atual, ${moeda0(proj)} até o fim do mês` : ''}</div>` : ''}
@@ -126,11 +127,11 @@ function resumo12(fimK) {
   for (let i = 11; i >= 0; i--) {
     const k = somarMeses(fimK, -i), [y, m] = k.split('-').map(Number);
     const l = noIntervalo(new Date(y, m - 1, 1), new Date(y, m, 0));
-    meses.push({ k, rec: somar(l, 'receita'), gasto: somar(l, 'despesa'), vazio: !com.has(k), parcial: k === chaveHoje() });
+    meses.push({ k, rec: somar(l, 'receita'), gasto: somar(l, 'despesa'), inv: investidoEntre(new Date(y, m - 1, 1), new Date(y, m, 0)), vazio: !com.has(k), parcial: k === chaveHoje() });
   }
   const ok = meses.filter(x => !x.vazio);
   const rec = r2(ok.reduce((a, x) => a + x.rec, 0)), gasto = r2(ok.reduce((a, x) => a + x.gasto, 0));
-  return { meses, rec, gasto, poupou: r2(rec - gasto), taxa: rec > 0 ? (rec - gasto) / rec : null, nMeses: ok.length };
+  return { meses, rec, gasto, inv: r2(ok.reduce((a, x) => a + x.inv, 0)), poupou: r2(rec - gasto), taxa: rec > 0 ? (rec - gasto) / rec : null, nMeses: ok.length };
 }
 function cartao12(R, compacto) {
   const pct = R.taxa == null ? '—' : Math.round(R.taxa * 100) + '%';
@@ -139,7 +140,7 @@ function cartao12(R, compacto) {
   return `<div class="kpis" style="grid-template-columns:repeat(4,1fr);gap:8px">
       ${kp('Receitas', moeda0(R.rec), 'pos')}${kp('Gastos', moeda0(R.gasto), '')}${kp('Poupou', moeda0(R.poupou), R.poupou >= 0 ? 'pos' : 'neg')}${kp('Poupado', pct, R.poupou >= 0 ? 'pos' : 'neg', 'da receita')}
     </div>
-    <div class="tiny" style="margin:8px 0 4px">Soma dos ${R.nMeses} mês(es) com dados nos últimos 12${R.nMeses < 12 ? `. ${12 - R.nMeses} sem dados ficam fora` : ''}.</div>
+    <div class="tiny" style="margin:8px 0 4px">Soma dos ${R.nMeses} mês(es) com dados nos últimos 12${R.nMeses < 12 ? `. ${12 - R.nMeses} sem dados ficam fora` : ''}.${R.inv ? ` Investido no trabalho/negócio (fora dos gastos): <b class="num">${moeda0(R.inv)}</b>.` : ''}</div>
     ${compacto ? '' : `<div class="tab12">
       <div class="tab12-l cab"><span>Mês</span><span>Receitas</span><span>Gastos</span><span>Poupou</span></div>
       ${R.meses.slice().reverse().map(x => x.vazio ? `<div class="tab12-l vazio"><span>${nomeMes(x.k, true)}</span><span class="tiny" style="grid-column:span 3">sem dados</span></div>` : `
@@ -239,6 +240,7 @@ function telaAnalise() {
       <div class="kpi"><div class="kpi-rot">Sobra</div><div class="kpi-val num ${rec - gasto >= 0 ? 'pos' : 'neg'}">${moeda0(rec - gasto)}</div><div class="kpi-sub">receitas − gastos</div></div>
       <div class="kpi"><div class="kpi-rot">Média por dia</div><div class="kpi-val num">${moeda0(gasto / dias)}</div><div class="kpi-sub">${dias} dias</div></div>
     </div>
+    ${investidoEntre(P.ini, P.fim) ? `<div class="tiny" style="margin:10px 4px 0">Fora dos gastos pessoais: <b class="num">${moeda(investidoEntre(P.ini, P.fim))}</b> em ${esc(catsFora().filter(c => catsDo('despesa').includes(c)).join(', ') || catsFora().join(', '))} (investimento). <button class="link-btn small" style="padding:0" onclick="abrirCategorias()">Mudar</button></div>` : ''}
     <div class="grid" style="margin-top:16px">
       <div class="card c12"><div class="card-tit"><h3>${a.modo === 'ano' ? 'Gastos por mês' : 'Ritmo do gasto'}</h3><span class="tiny">${a.modo === 'ano' ? '' : 'acumulado no período'}</span></div>
         <div id="ritmo-txt" class="small" style="margin:-4px 0 8px"></div><div id="g1"></div><div class="legenda-graf" id="g1-leg"></div><div id="maiores"></div></div>
@@ -613,6 +615,10 @@ function abrirCategorias() {
       <div class="meio"><div class="t1">${esc(c.nome)} → <b>${esc(c.para)}</b></div><div class="t2">${c.n} lançamento(s)</div></div></label>`).join('')}</div>
     <div style="margin-top:10px"><button class="btn pri" style="width:100%" onclick="aplicarReorganizacao()">Aplicar as marcadas</button></div>
     <p class="tiny">Esportes continua separado de Lazer: são 64 lançamentos no histórico. Lançamentos antigos, orçamento e regras da importação mudam junto.</p>` : ''}
+    <div class="secao">Fora dos gastos pessoais (investimento)</div>
+    <div class="lista">${catsDo('despesa').map(c => `<label class="linha toque"><input type="checkbox" ${catsFora().includes(c) ? 'checked' : ''} data-c="${esc(c)}" onchange="alternarCatFora(this.dataset.c,this.checked)"/>
+      <div class="meio"><div class="t1">${icone(c)} ${esc(c)}</div></div>${catsFora().includes(c) ? '<span class="tiny">fora das contas</span>' : ''}</label>`).join('')}</div>
+    <p class="tiny">Marcadas ficam registradas, mas não entram em Gastos, Sobra, Poupou, orçamento e gráficos. Aparecem à parte como investimento.</p>
     <div class="secao">Gastos · ${catsDo('despesa').length}</div><div class="lista">${catsDo('despesa').map(c => linhaCat(c, 'despesa', usoD)).join('')}</div>
     <div style="margin-top:8px"><button class="btn peq" onclick="novaCategoria('despesa').then(n=>{if(n)abrirCategorias()})">+ Nova categoria de gasto</button></div>
     <div class="secao">Receitas · ${catsDo('receita').length}</div><div class="lista">${catsDo('receita').map(c => linhaCat(c, 'receita', usoR)).join('')}</div>
@@ -642,6 +648,7 @@ async function juntarCategorias(pares, tipo) {
   const txAntes = [], ajAntes = JSON.stringify(S.ajustes), orcAntes = JSON.stringify(S.orc);
   S.txns.forEach(t => { if (t.type === tipo && mapa.has(t.category)) { txAntes.push([t, t.category, t.legacy]); t.category = mapa.get(t.category); promover(t); } });
   Object.entries(S.ajustes.regras).forEach(([k, r]) => { if (k.startsWith(tipo + '|') && mapa.has(r.c)) r.c = mapa.get(r.c); });
+  if (tipo === 'despesa' && Array.isArray(S.ajustes.categoriasFora)) S.ajustes.categoriasFora = [...new Set(S.ajustes.categoriasFora.map(c => mapa.get(c) || c))];
   const ap = S.ajustes.apelidosCategoria = { ...(S.ajustes.apelidosCategoria || {}) };
   mapa.forEach((para, de) => { ap[tipo + '|' + de] = para; Object.keys(ap).forEach(k => { if (k.startsWith(tipo + '|') && ap[k] === de) ap[k] = para; }); });
   const lista = [];
@@ -867,4 +874,12 @@ async function rvAplicarTodas() {
   if (!confirm(`Aplicar ${gs.length} sugestão(ões), ${n} lançamento(s)?${saem ? ` ${saem} grupo(s) saem do controle pessoal.` : ''}`)) return;
   for (const g of gs) if (!(await aplicarSugGrupo(g))) return;
   toast('Sugestões aplicadas.'); telaRevisao();
+}
+
+async function alternarCatFora(c, fora) {
+  const antes = S.ajustes.categoriasFora;
+  const l = new Set(catsFora()); if (fora) l.add(c); else l.delete(c);
+  S.ajustes.categoriasFora = [...l];
+  try { await salvarAjustes(); } catch { S.ajustes.categoriasFora = antes; toast('Erro ao salvar.'); return; }
+  desenhar(); abrirCategorias(); toast(fora ? `${c} fora dos gastos pessoais.` : `${c} volta a contar como gasto pessoal.`);
 }

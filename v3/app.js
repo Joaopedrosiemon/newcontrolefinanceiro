@@ -178,10 +178,19 @@ function totalItens(l) { return r2(l.reduce((s, t) => s + (t.type === 'receita' 
 
 const efetivado = t => ['efetivado', 'efetivada', 'liquidado'].includes(String(t.status || '').toLowerCase());
 // Conta nos números: não é "Ajuste", já aconteceu, e foi efetivado (compra no cartão conta pela data da compra)
-function conta(t) {
+// Categorias que não são gasto pessoal (investimento no trabalho/negócio): ficam registradas, mas fora das contas
+function catsFora() { return Array.isArray(S.ajustes.categoriasFora) ? S.ajustes.categoriasFora : ['Negócios', 'Trabalho e Estudos']; }
+function aconteceu(t) {
   if (t.category === 'Ajuste') return false;
   if (inicioDia(parseDate(t.date)) > inicioDia(new Date())) return false;
   return efetivado(t) || !!cartaoDaFonte(t.source);
+}
+const investimento = t => t.type === 'despesa' && catsFora().includes(t.category);
+function conta(t) { return aconteceu(t) && !investimento(t); }
+// Quanto foi para as categorias "fora do pessoal" num intervalo
+function investidoEntre(ini, fim) {
+  const a = inicioDia(ini), b = inicioDia(fim);
+  return r2(S.txns.filter(t => { const d = inicioDia(parseDate(t.date)); return d >= a && d <= b && aconteceu(t) && investimento(t); }).reduce((s, t) => s + t.value, 0));
 }
 function promover(t) { if (t.legacy) t.legacy = false; }
 function limitesPadrao() {
