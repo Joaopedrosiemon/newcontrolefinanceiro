@@ -574,7 +574,7 @@ async function salvarEdicao(id) {
   promover(t);
   // Corrigir a categoria vira regra para os próximos extratos
   const regrasAntes = JSON.stringify(S.ajustes.regras);
-  if (f.cat && f.cat !== antes.category && t.ext_id) { const k = chaveDesc(t.description); if (k) S.ajustes.regras[t.type + '|' + k] = { c: f.cat }; }
+  if (f.cat && f.cat !== antes.category && t.ext_id) { const k = chaveDesc(t.description); if (k) S.ajustes.regras[t.type + '|' + k] = { c: f.cat, manual: true }; }
   try { await salvarTxns(); if (JSON.stringify(S.ajustes.regras) !== regrasAntes) await salvarAjustes(); }
   catch { Object.keys(t).forEach(k => delete t[k]); Object.assign(t, antes); S.ajustes.regras = JSON.parse(regrasAntes); toast('Erro ao salvar.'); return; }
   fecharFolha(); desenhar(); toast('Salvo.');
@@ -613,7 +613,7 @@ async function tirarDoControle(id, nat) {
   const iguais = S.txns.filter(x => x.type === t.type && chaveDesc(x.description) === k && !x.legacy);
   const msg = iguais.length > 1 ? `Tirar "${t.description}" e mais ${iguais.length - 1} iguais do controle pessoal? Os próximos extratos já vêm separados.` : `Tirar "${t.description}" do controle pessoal? Os próximos iguais já vêm separados.`;
   if (!confirm(msg)) return;
-  if (k) S.ajustes.regras[t.type + '|' + k] = { fora: nat };
+  if (k) S.ajustes.regras[t.type + '|' + k] = { fora: nat, manual: true };
   const lista = iguais.length > 1 ? iguais : [t];
   if (await moverParaFora(lista, nat)) { fecharFolha(); desenhar(); toast(`${lista.length} lançamento(s) fora do controle. Dá para trazer de volta em Revisar → Não é pessoal.`); }
 }
@@ -766,7 +766,7 @@ function gruposExistentes() {
     const sp = g.extrato ? sugestaoPara(g.regra) : null;
     const chat = 'como você pediu no chat';
     g.sug = g.fora ? null : sugestaoExistente(g);
-    if (sp?.p) {
+    if (sp?.p && !S.ajustes.regras[g.regra]?.manual) {
       if (sp.propria) g.sug = { propria: true, motivo: chat };
       else if (sp.c && g.fora) g.sug = { c: categoriaAtual(sp.c, g.tipo), d: sp.d, volta: true, motivo: chat };
       else if (sp.c && (categoriaAtual(sp.c, g.tipo) !== g.cat || (sp.d && sp.d !== g.nome))) g.sug = { c: categoriaAtual(sp.c, g.tipo), d: sp.d, motivo: chat };
@@ -846,35 +846,43 @@ function telaRevisao() {
   ib.oninput = () => { clearTimeout(ib._t); ib._t = setTimeout(() => { RV.busca = ib.value; telaRevisao(); const n = $('#rv-busca'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
 }
 // Muda categoria (ou tira do controle) de grupos inteiros e grava a regra para os próximos extratos
+// O grupo na tela mostra só o período; a mudança vale para todo o histórico com o mesmo nome
+function todosDoGrupo(g) {
+  const base = g.fora ? S.fora : S.txns, cat0 = g.itens[0]?.category || '';
+  return base.filter(t => t.type === g.tipo && t.category !== 'Ajuste' && t.type + '|' + chaveDesc(t.description) === g.regra &&
+    (g.fora || (g.extrato ? !!t.ext_id : !t.ext_id && (t.category || '') === cat0)));
+}
+function tudo(g) { if (!g._tudo) { g.itens = todosDoGrupo(g); g.total = r2(g.itens.reduce((s, t) => s + t.value, 0)); g._tudo = true; } return g; }
 async function rvMudar(grupos, fn, regraDe) {
+  grupos.forEach(tudo);
   const antes = [], ajAntes = JSON.stringify(S.ajustes);
   grupos.forEach(g => g.itens.forEach(t => { antes.push([t, { ...t }]); fn(t, g); promover(t); }));
-  grupos.forEach(g => { const r = g.extrato && regraDe(g); if (r) S.ajustes.regras[g.regra] = { ...(S.ajustes.regras[g.regra] || {}), ...r }; });
+  grupos.forEach(g => { const r = g.extrato && regraDe(g); if (r) S.ajustes.regras[g.regra] = { ...(S.ajustes.regras[g.regra] || {}), ...r, manual: true }; });
   try { await salvarTxns(); await salvarAjustes(); }
   catch { antes.forEach(([t, a]) => { Object.keys(t).forEach(k => delete t[k]); Object.assign(t, a); }); S.ajustes = JSON.parse(ajAntes); toast('Erro ao salvar. Nada mudou.'); return false; }
   return true;
 }
 async function rvCategoria(i, el) {
   const g = S._rvVis[i], c = await selectCategoria(el, g.tipo); if (!c) return;
-  if (await rvMudar([g], t => { t.category = c; }, () => ({ c, fora: undefined }))) { toast(`${g.itens.length} lançamento(s) em ${c}.`); telaRevisao(); }
+  if (await rvMudar([g], t => { t.category = c; }, () => ({ c, fora: undefined }))) { toast(`${g.itens.length} lançamento(s) em ${c}, em todo o histórico. Os próximos extratos já vêm assim.`); telaRevisao(); }
 }
 async function rvLoteCat(c) {
-  const gs = S._rvVis.filter(g => g.tipo === 'despesa' || catsDo(g.tipo).includes(c));
+  const gs = S._rvVis.filter(g => g.tipo === 'despesa' || catsDo(g.tipo).includes(c)).map(tudo);
   if (!confirm(`Colocar ${gs.reduce((s, g) => s + g.itens.length, 0)} lançamento(s) de ${gs.length} grupo(s) em "${c}"?`)) { telaRevisao(); return; }
   if (await rvMudar(gs, t => { t.category = catsDo(t.type).includes(c) ? c : 'Outros'; }, g => ({ c: catsDo(g.tipo).includes(c) ? c : 'Outros' }))) telaRevisao();
 }
 async function rvFora(i, nat) {
-  const g = S._rvVis[i];
+  const g = tudo(S._rvVis[i]);
   if (!g.fora && !confirm(`Tirar "${g.nome}" (${g.itens.length} lançamento(s), ${moeda(g.total)}) do controle pessoal? Os próximos extratos já vêm separados. Dá para trazer de volta no filtro "Não é pessoal".`)) return;
-  if (g.extrato) S.ajustes.regras[g.regra] = { fora: nat };
+  if (g.extrato) S.ajustes.regras[g.regra] = { fora: nat, manual: true };
   if (g.fora) { const ant = g.itens.map(t => [t, t.natureza]); g.itens.forEach(t => { t.natureza = nat; });
     try { await salvarFora(); await salvarAjustes(); } catch { ant.forEach(([t, n]) => { t.natureza = n; }); toast('Erro ao salvar.'); return; }
     telaRevisao(); return; }
   if (await moverParaFora(g.itens, nat)) { toast('Fora do controle pessoal.'); telaRevisao(); }
 }
 async function rvVoltar(i, el) {
-  const g = S._rvVis[i], c = await selectCategoria(el, g.tipo); if (!c) return;
-  if (g.extrato) S.ajustes.regras[g.regra] = { c };
+  const g = tudo(S._rvVis[i]), c = await selectCategoria(el, g.tipo); if (!c) return;
+  if (g.extrato) S.ajustes.regras[g.regra] = { c, manual: true };
   if (await voltarParaPessoal(g.itens, c)) { await salvarAjustes().catch(() => {}); toast(`${g.itens.length} lançamento(s) de volta, em ${c}.`); telaRevisao(); }
 }
 async function rvRenomear(i) {
@@ -885,20 +893,21 @@ async function rvRenomear(i) {
 // Aplica a sugestão de um grupo: categoria (e nome), volta para pessoal, sai como empresa/terceiro, ou "sua outra conta" (sai de tudo)
 async function aplicarSugGrupo(g) {
   const s = g.sug; if (!s) return true;
+  tudo(g);
   if (s.propria) {
-    if (g.extrato) S.ajustes.regras[g.regra] = { propria: true };
+    if (g.extrato) S.ajustes.regras[g.regra] = { propria: true, manual: true };
     if (g.fora) { const sai = new Set(g.itens), antes = S.fora; S.fora = S.fora.filter(t => !sai.has(t)); try { await salvarFora(); } catch { S.fora = antes; toast('Erro ao salvar.'); return false; } }
     else if (!(await removerTxns(g.itens))) return false;
     await salvarAjustes().catch(() => {}); return true;
   }
   if (s.volta) {
-    if (g.extrato) S.ajustes.regras[g.regra] = { c: s.c, ...(s.d ? { d: s.d } : {}) };
+    if (g.extrato) S.ajustes.regras[g.regra] = { c: s.c, ...(s.d ? { d: s.d } : {}), manual: true };
     if (s.d) g.itens.forEach(t => { t.description = s.d; });
     if (!(await voltarParaPessoal(g.itens, s.c))) return false;
     await salvarAjustes().catch(() => {}); return true;
   }
   if (s.fora) {
-    if (g.extrato) S.ajustes.regras[g.regra] = { fora: s.fora };
+    if (g.extrato) S.ajustes.regras[g.regra] = { fora: s.fora, manual: true };
     if (g.fora) { const ant = g.itens.map(t => [t, t.natureza, t.description]); g.itens.forEach(t => { t.natureza = s.fora; if (s.d) t.description = s.d; }); try { await salvarFora(); await salvarAjustes(); } catch { ant.forEach(([t, n, d]) => { t.natureza = n; t.description = d; }); toast('Erro ao salvar.'); return false; } return true; }
     return moverParaFora(g.itens, s.fora).then(ok => ok && salvarAjustes().then(() => true, () => true));
   }

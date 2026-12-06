@@ -243,7 +243,7 @@ function classificar() {
     else if (limpo.pessoa && ehMeuNome(limpo.pessoa)) { l.situacao = 'propria'; l.incluir = false; l.nota = 'entre suas contas'; }
     else if (!proprio && RE_PAGAMENTO_FATURA.test(chaveTexto(desc))) { l.situacao = 'pagamento'; l.incluir = false; l.nota = cartao ? 'pagamento da fatura' : 'pagamento de fatura: as compras já contam no cartão'; }
     else if (!proprio) {
-      const ch = tipo + '|' + chaveDesc(desc), sp = sugestaoPara(ch), r = sp?.p ? null : S.ajustes.regras[ch];
+      const ch = tipo + '|' + chaveDesc(desc), sp = sugestaoPara(ch), r = sp?.p && !S.ajustes.regras[ch]?.manual ? null : S.ajustes.regras[ch];
       if (r?.propria || (!r && sp?.propria)) { l.situacao = 'propria'; l.incluir = false; l.nota = sp?.p ? 'sua outra conta (como você pediu no chat)' : 'sua outra conta'; }
       else if (r && NOTA_NATUREZA[r.fora]) { aplicarNatureza(l, r.fora); l.motivo = 'você já marcou assim'; }
       else if (!r && sp && NOTA_NATUREZA[sp.fora]) { aplicarNatureza(l, sp.fora); l.motivo = sp.p ? 'como você pediu no chat' : 'sugestão: confira'; }
@@ -274,7 +274,7 @@ function agrupar() {
     g.motivo = g.linhas.find(l => l.motivo)?.motivo || '';
     g.natureza = g.linhas[0].natureza;
     g.linhas.forEach(l => { if (!l.categoria && g.categoria) l.categoria = g.categoria; });
-    const sug = sugestaoPara(g.chave), suaDecisao = /você já/.test(g.motivo) && !sug?.p;
+    const sug = sugestaoPara(g.chave), suaDecisao = S.ajustes.regras[g.chave]?.manual || (/você já/.test(g.motivo) && !sug?.p);
     if (sug && !suaDecisao) {
       if (sug.fora) mudarNatGrupo(g, sug.fora, true);
       else if (sug.c) { if (g.natureza) mudarNatGrupo(g, '', true); mudarCatGrupo(g, categoriaAtual(sug.c, g.tipo), true); }
@@ -519,8 +519,9 @@ async function confirmarImportacao() {
     imp.grupos.forEach(g => {
       const k = g.chave.split('|')[1]; if (!k) return;
       const chave = g.tipo + '|' + k;
-      if (g.natureza) S.ajustes.regras[chave] = { fora: g.natureza };
-      else if (g.categoria) { const r = { c: g.categoria }; if (g.nomeEditado) r.d = g.nome; else if (S.ajustes.regras[chave]?.d) r.d = S.ajustes.regras[chave].d; S.ajustes.regras[chave] = r; }
+      const suaEscolha = !!(imp.edicoes?.[g.chave] && Object.keys(imp.edicoes[g.chave]).length) || !!S.ajustes.regras[chave]?.manual;
+      if (g.natureza) S.ajustes.regras[chave] = { fora: g.natureza, ...(suaEscolha ? { manual: true } : {}) };
+      else if (g.categoria) { const r = { c: g.categoria, ...(suaEscolha ? { manual: true } : {}) }; if (g.nomeEditado) r.d = g.nome; else if (S.ajustes.regras[chave]?.d) r.d = S.ajustes.regras[chave].d; S.ajustes.regras[chave] = r; }
     });
     if (imp.fonte) {
       S.ajustes.arquivos[imp.meta.chave] = imp.fonte;

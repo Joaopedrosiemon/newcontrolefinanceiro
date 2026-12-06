@@ -1,10 +1,10 @@
 // Sugestões de classificação para grupos do extrato, pela chave do grupo codificada (sem nomes no código).
-// Valem só enquanto você não decidiu: o que você escolhe na importação vira regra e passa na frente.
-// "p": correção pedida no chat — vale por cima da sua regra antiga. "propria": sua outra conta (não é gasto nem receita).
+// Valem só enquanto você não decidiu: o que você escolhe vira regra sua e passa na frente.
+// "p": correção pedida no chat — vale por cima de regra antiga, mas não de decisão sua. "propria": sua outra conta.
 const SUGESTOES = {
   "16taexe": {"c":"Lazer","p":1},
   "17syj3c": {"c":"Lazer","p":1},
-  "hoj08m": {"c":"Alimentação","d":"Antônio (Lanche)","p":1},
+  "hoj08m": {"c":"Esportes"},
   "xa7kb1": {"fora":"terceiro","p":1},
   "fywght": {"fora":"terceiro","p":1},
   "1411cze": {"c":"Imediata Planejados"},
