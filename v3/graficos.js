@@ -11,6 +11,7 @@ function rotEixo(v) {
 }
 function graficoBarras(el, dados, { altura = 190, ref = null, refRot = '', cadaRot = 0 } = {}) {
   if (!el) return;
+  if (!dados.some(d => d.valor > 0 || d.vazio)) { el.innerHTML = '<p class="muted small" style="margin:24px 0;text-align:center">Nenhum gasto no período.</p>'; return; }
   const W = Math.max(280, el.clientWidth || 600), H = altura;
   const m = { t: 12, r: 6, b: 24, l: 46 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b;

@@ -167,7 +167,14 @@ function maisVotada(cont, min, parc) {
   return n >= min && n / tot >= parc ? c : null;
 }
 function sugerirCategoria(desc, tipo, ind) {
-  const cats = catsDo(tipo), k = chaveDesc(desc), regra = S.ajustes.regras[tipo + '|' + k];
+  const s = sugerirCategoriaBruta(desc, tipo, ind);
+  if (s.categoria) s.categoria = categoriaAtual(s.categoria, tipo);
+  if (s.categoria && !catsDo(tipo).includes(s.categoria)) return { categoria: '', descricao: '', motivo: '' };
+  return s;
+}
+function sugerirCategoriaBruta(desc, tipo, ind) {
+  const cats = catsDo(tipo).flatMap(c => [c, ...Object.entries(S.ajustes.apelidosCategoria || {}).filter(([k, v]) => v === c && k.startsWith(tipo + '|')).map(([k]) => k.split('|')[1])]);
+  const k = chaveDesc(desc), regra = S.ajustes.regras[tipo + '|' + k];
   if (regra && cats.includes(regra.c)) return { categoria: regra.c, descricao: regra.d || '', motivo: 'você já classificou assim' };
   const ex = maisVotada(ind.exato[tipo + '|' + k], 1, .5);
   if (ex && cats.includes(ex)) return { categoria: ex, descricao: '', motivo: 'igual a lançamentos anteriores' };
@@ -221,7 +228,7 @@ function classificar() {
       valor: r2(Math.abs(b.valor)), tipo, fonte, installment, idExterno: b.idExterno || '', estorno: limpo.estorno, categoria: '', motivo: '', situacao: 'novo', nota: '', fatura: '', status: b.status || null };
     if (cartao && installment && !proprio) { const n = +installment.split('/')[0]; if (n > 1) { l.data = fmtDate(addMonths(parseDate(b.data), n - 1)); l.nota = `compra em ${b.data.slice(0, 5)}`; } }
     if (cartao) { if (imp.fatura) l.fatura = imp.fatura; else if (installment && cartaoConfigurado(cartao)) l.fatura = somarMeses(faturaPelaData(cartao, b.data), +installment.split('/')[0] - 1); }
-    if (b.categoria) { l.categoria = b.categoria; l.motivo = 'do arquivo'; }
+    if (b.categoria) { l.categoria = categoriaAtual(b.categoria, tipo); l.motivo = 'do arquivo'; }
     else { const s = sugerirCategoria(desc, tipo, ind); l.categoria = s.categoria; l.motivo = s.motivo; if (s.descricao) l.descricao = s.descricao; }
     if (limpo.pessoa && ehMeuNome(limpo.pessoa)) { l.situacao = 'propria'; l.incluir = false; l.nota = 'entre suas contas'; }
     else if (!proprio && RE_PAGAMENTO_FATURA.test(chaveTexto(desc))) { l.situacao = 'pagamento'; l.incluir = false; l.nota = cartao ? 'pagamento da fatura' : 'pagamento de fatura: as compras já contam no cartão'; }
@@ -253,11 +260,11 @@ function agrupar() {
     g.linhas.forEach(l => { if (!l.categoria && g.categoria) l.categoria = g.categoria; });
     const sug = sugestaoPara(g.chave), suaDecisao = /você já/.test(g.motivo);
     if (sug && !suaDecisao) {
-      if (sug.fora) mudarNatGrupo(g, sug.fora, true); else if (sug.c) mudarCatGrupo(g, sug.c, true);
+      if (sug.fora) mudarNatGrupo(g, sug.fora, true); else if (sug.c) mudarCatGrupo(g, categoriaAtual(sug.c, g.tipo), true);
       g.motivo = 'sugestão: confira';
     }
     const ed = imp.edicoes?.[g.chave];
-    if (ed) { if (ed.categoria !== undefined) mudarCatGrupo(g, ed.categoria, true); if (ed.natureza !== undefined) mudarNatGrupo(g, ed.natureza, true); if (ed.nome) renomearGrupo(g, ed.nome, true); }
+    if (ed) { if (ed.categoria !== undefined) mudarCatGrupo(g, ed.categoria, true); if (ed.natureza !== undefined) mudarNatGrupo(g, ed.natureza, true); if (ed.nome) renomearGrupo(g, ed.nome, true); if (ed.revisado) g.revisado = true; }
     return g;
   });
 }
@@ -265,8 +272,8 @@ function agrupar() {
 function hashChave(s) { let h = 0x811c9dc5; for (const ch of s) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); }
 function sugestaoPara(chave) { return typeof SUGESTOES !== 'undefined' ? SUGESTOES[hashChave(chave)] || null : null; }
 const totalGrupo = g => r2(g.linhas.reduce((s, l) => s + l.valor, 0));
-function mudarCatGrupo(g, c, sem) { g.categoria = c; g.linhas.forEach(l => { l.categoria = c; }); g.motivo = sem ? g.motivo : ''; if (!sem) guardarEdicao(g, 'categoria', c); }
-function mudarNatGrupo(g, n, sem) { g.natureza = n; g.linhas.forEach(l => aplicarNatureza(l, n)); if (!sem) { g.motivo = ''; guardarEdicao(g, 'natureza', n); } }
+function mudarCatGrupo(g, c, sem) { g.categoria = c; g.linhas.forEach(l => { l.categoria = c; }); if (!sem) { g.motivo = ''; g.revisado = true; guardarEdicao(g, 'categoria', c); guardarEdicao(g, 'revisado', true); } }
+function mudarNatGrupo(g, n, sem) { g.natureza = n; g.linhas.forEach(l => aplicarNatureza(l, n)); if (!sem) { g.motivo = ''; g.revisado = true; guardarEdicao(g, 'natureza', n); guardarEdicao(g, 'revisado', true); } }
 function renomearGrupo(g, nome, sem) { g.nome = nome; g.nomeEditado = true; g.linhas.forEach(l => { l.descricao = nome; }); if (!sem) guardarEdicao(g, 'nome', nome); }
 function guardarEdicao(g, campo, v) { const e = S.imp.edicoes = S.imp.edicoes || {}; (e[g.chave] = e[g.chave] || {})[campo] = v; }
 
@@ -314,8 +321,27 @@ function telaImportar() {
   if (imp.feito) { telaImportado(); return; }
 
   const cartao = cartaoDaFonte(imp.fonte), m = imp.meta;
-  const precisa = imp.grupos.filter(g => !g.natureza && !g.categoria).sort((a, b) => totalGrupo(b) - totalGrupo(a));
-  const prontos = imp.grupos.filter(g => g.natureza || g.categoria).sort((a, b) => (a.natureza ? 1 : 0) - (b.natureza ? 1 : 0) || totalGrupo(b) - totalGrupo(a));
+  // Filtros, busca e ordem da revisão
+  const F = imp.filtro || 'revisar', ORD = imp.ordem || 'valor', BUSCA = chaveTexto(imp.busca || ''), CATF = imp.catFiltro || '';
+  const decidido = g => g.natureza || g.categoria;
+  const conferido = g => g.revisado || /você já/.test(g.motivo);
+  const FILTROS = {
+    revisar: ['Para conferir', g => !conferido(g)],
+    semcat: ['Sem categoria', g => !decidido(g)],
+    todos: ['Todos', () => true],
+    gastos: ['Gastos', g => g.tipo === 'despesa' && !g.natureza],
+    receitas: ['Receitas', g => g.tipo === 'receita' && !g.natureza],
+    fora: ['Não é pessoal', g => !!g.natureza],
+  };
+  const ultimaData = g => Math.max(...g.linhas.map(l => parseDate(l.data).getTime()));
+  const ORDENS = { valor: ['Maior valor', (a, b) => totalGrupo(b) - totalGrupo(a)], qtd: ['Mais lançamentos', (a, b) => b.linhas.length - a.linhas.length || totalGrupo(b) - totalGrupo(a)],
+    recente: ['Mais recente', (a, b) => ultimaData(b) - ultimaData(a)], nome: ['Nome (A–Z)', (a, b) => a.nome.localeCompare(b.nome, 'pt-BR')], categoria: ['Categoria', (a, b) => (a.natureza || a.categoria || '~').localeCompare(b.natureza || b.categoria || '~', 'pt-BR') || totalGrupo(b) - totalGrupo(a)] };
+  const visiveis = imp.grupos.filter(FILTROS[F][1])
+    .filter(g => !CATF || g.categoria === CATF)
+    .filter(g => !BUSCA || chaveTexto(g.nome).includes(BUSCA) || g.linhas.some(l => chaveTexto(l.original).includes(BUSCA)))
+    .sort(ORDENS[ORD][1]);
+  const semDecisao = imp.grupos.filter(g => !decidido(g)).length;
+  const catsUsadas = [...new Set(imp.grupos.map(g => g.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const auto = imp.linhas.filter(l => !['novo', 'fora'].includes(l.situacao));
   const ROT_AUTO = { propria: 'Entre suas contas', pagamento: 'Pagamento de fatura', estornada: 'Estornos (compra e devolução)', existe: 'Já estavam lançados', talvez: 'Talvez já lançados' };
   const autoGr = {}; auto.forEach(l => { (autoGr[l.situacao] = autoGr[l.situacao] || []).push(l); });
@@ -346,12 +372,22 @@ function telaImportar() {
     </div>
     ${!imp.fonte && !m.proprio ? `<div class="aviso"><div class="ico">❓</div><div class="meio">Escolha a conta acima. Na próxima vez, o site reconhece este arquivo sozinho.</div></div>` : ''}
 
-    ${precisa.length ? `<div class="secao">Precisa de você · ${precisa.length} ${precisa.length === 1 ? 'grupo' : 'grupos'}</div>
-      ${precisa.length > 3 ? `<div class="aviso azul"><div class="ico">⚡︎</div><div class="meio small">Decida os maiores um por um. Para o resto de uma vez:</div>
-        <select class="pill" onchange="if(this.value)loteImp('cat',this.value)"><option value="">Categoria para todos…</option>${CATS_DESPESA.map(c => `<option>${esc(c)}</option>`).join('')}</select>
-        <button class="btn peq" onclick="loteImp('nat','empresa')">Todos são empresa</button></div>` : ''}
-      <div class="lista">${precisa.map(g => grupoHtml(g)).join('')}</div>` : ''}
-    ${prontos.length ? `<div class="secao">Reconhecidos · confira se quiser</div><div class="lista">${prontos.map(g => grupoHtml(g)).join('')}</div>` : ''}
+    <div class="secao">Revisão · ${imp.grupos.length} grupos${semDecisao ? ` · <span style="color:var(--orange)">${semDecisao} sem categoria</span>` : ''}</div>
+    <div class="card" style="padding:12px;margin-bottom:10px;display:grid;gap:10px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <div class="busca" style="flex:1;min-width:180px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="inp" id="imp-busca" placeholder="Buscar nome ou texto do extrato" value="${esc(imp.busca || '')}"/></div>
+        <select class="pill" onchange="S.imp.catFiltro=this.value;telaImportar()" aria-label="Filtrar por categoria"><option value="">Todas as categorias</option>${catsUsadas.map(c => `<option ${c === CATF ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+        <select class="pill" onchange="S.imp.ordem=this.value;telaImportar()" aria-label="Ordenar">${Object.entries(ORDENS).map(([k, [r]]) => `<option value="${k}" ${k === ORD ? 'selected' : ''}>${r}</option>`).join('')}</select>
+      </div>
+      <div class="chips">${Object.entries(FILTROS).map(([k, [r, f]]) => `<button class="chip ${F === k ? 'ativo' : ''}" onclick="S.imp.filtro='${k}';telaImportar()">${r} <span style="opacity:.6">${imp.grupos.filter(f).length}</span></button>`).join('')}</div>
+      ${visiveis.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center" class="small">
+        <span class="muted">Nos ${visiveis.length} da lista:</span>
+        <select class="pill" onchange="if(this.value)loteImp('cat',this.value)"><option value="">Mesma categoria…</option>${catsDo('despesa').map(c => `<option>${esc(c)}</option>`).join('')}</select>
+        <button class="btn peq" onclick="loteImp('nat','empresa')">Empresa</button>
+        <button class="btn peq" onclick="loteImp('ok')">✓ Conferi todos</button></div>` : ''}
+    </div>
+    <div class="lista">${visiveis.map(g => grupoHtml(g)).join('') || `<div class="linha muted">${F === 'revisar' ? 'Tudo conferido 🎉 Pode importar.' : 'Nada neste filtro.'}</div>`}</div>
     ${Object.keys(autoGr).length ? `<div class="secao">Separados automaticamente</div><div class="lista">${Object.entries(autoGr).map(([sit, ls]) => `
       <div class="grupo"><div class="grupo-l1"><div class="ico">${sit === 'existe' ? '✓' : sit === 'talvez' ? '≈' : sit === 'estornada' ? '↩︎' : '⇄'}</div>
         <div class="meio"><div class="grupo-nome" style="font-weight:500">${ROT_AUTO[sit]}</div><div class="tiny">${ls.length} ${sit === 'talvez' ? '· marque os que forem novos' : '· não entram de novo'}</div></div>
@@ -363,22 +399,25 @@ function telaImportar() {
         ${semCat ? `<div style="color:var(--orange);font-size:13px">${semCat} sem categoria</div>` : ''}</div>
       <button class="btn pri" onclick="confirmarImportacao()" ${(sel.length || nFora) && (imp.fonte || m.proprio) ? '' : 'disabled'}>Importar</button>
     </div>`;
+  const ib = $('#imp-busca');
+  ib.oninput = () => { clearTimeout(ib._t); ib._t = setTimeout(() => { S.imp.busca = ib.value; telaImportar(); const n = $('#imp-busca'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
 }
 function grupoHtml(g) {
   const i = S.imp.grupos.indexOf(g), fora = !!g.natureza, tot = totalGrupo(g), n = g.linhas.length;
   const datas = g.linhas.map(l => parseDate(l.data)).sort((a, b) => a - b);
   const quando = n > 1 ? `${fmtDate(datas[0]).slice(0, 5)} a ${fmtDate(datas[n - 1]).slice(0, 5)}` : g.linhas[0].data.slice(0, 5);
   const apelidos = [...new Set(g.linhas.map(l => l.apelido).filter(Boolean))];
-  return `<div class="grupo ${fora ? 'fora' : ''}">
+  return `<div class="grupo ${fora ? 'fora' : ''}" data-g="${i}">
     <div class="grupo-l1"><div class="ico">${fora ? (g.natureza === 'empresa' ? '💼' : '🔁') : g.categoria ? icone(g.categoria) : '🏷️'}</div>
       <div class="meio"><div class="grupo-nome">${esc(g.nome)}</div>
         <div class="tiny">${n > 1 ? n + '× · ' : ''}${quando}${apelidos.length ? ' · cartão ' + esc(apelidos.join(', ')) : ''}${g.motivo ? ' · ' + esc(g.motivo) : ''}${fora ? ' · fica fora: ' + NOTA_NATUREZA[g.natureza] : ''}</div></div>
       <div class="dir num grupo-val" style="font-weight:600">${g.tipo === 'receita' ? '+' : ''}${moeda(tot)}</div></div>
     <div class="grupo-l2">
-      ${fora ? '' : `<select class="pill ${g.categoria ? '' : 'vazio'}" onchange="mudarCatGrupo(S.imp.grupos[${i}],this.value);telaImportar()" aria-label="Categoria">${opcoesCat(g.tipo, g.categoria).replace('Escolher…', 'Categoria…')}</select>`}
+      ${fora ? '' : `<select class="pill ${g.categoria ? '' : 'vazio'}" onchange="escolherCatGrupo(${i},this)" aria-label="Categoria">${opcoesCat(g.tipo, g.categoria).replace('Escolher…', 'Categoria…')}</select>`}
       <div class="seg mini">${[['', 'Pessoal'], ['empresa', 'Empresa'], ['terceiro', 'De terceiro']].map(([v, r]) => `<button class="${g.natureza === v ? 'ativo' : ''}" onclick="mudarNatGrupo(S.imp.grupos[${i}],'${v}');telaImportar()">${r}</button>`).join('')}</div>
       <button class="exp" onclick="S.imp.grupos[${i}].aberto=!S.imp.grupos[${i}].aberto;telaImportar()">${g.aberto ? 'Fechar' : n > 1 ? `Ver ${n}` : 'Ver'}</button>
       <button class="exp" onclick="pedirNome(${i})">Renomear</button>
+      ${g.revisado || /você já/.test(g.motivo) ? '<span class="tiny" style="color:var(--green)">✓ conferido</span>' : (g.natureza || g.categoria) ? `<button class="btn peq" style="margin-left:auto" onclick="conferirGrupo(${i})">✓ OK</button>` : ''}
     </div>
     ${g.aberto ? `<div class="grupo-linhas">${g.linhas.map(l => linhaImpHtml(l, !fora)).join('')}</div>` : ''}
   </div>`;
@@ -396,12 +435,23 @@ function alternarLinhaImp(k, v) {
   telaImportar();
 }
 // Aplica aos grupos que ainda precisam de decisão (categoria: só nos do tipo certo; receitas ficam em "Outros")
+function gruposVisiveis() { return [...document.querySelectorAll('.grupo[data-g]')].map(e => S.imp.grupos[+e.dataset.g]); }
 function loteImp(campo, v) {
-  const alvo = S.imp.grupos.filter(g => !g.natureza && !g.categoria);
-  if (!confirm(`Aplicar a ${alvo.length} grupo(s) ainda sem decisão?`)) return;
-  alvo.forEach(g => { if (campo === 'nat') mudarNatGrupo(g, v); else mudarCatGrupo(g, catsDo(g.tipo).includes(v) ? v : 'Outros'); });
+  const alvo = gruposVisiveis();
+  if (campo !== 'ok' && !confirm(`Aplicar a ${alvo.length} grupo(s) da lista?`)) { telaImportar(); return; }
+  alvo.forEach(g => {
+    if (campo === 'ok') { g.revisado = true; guardarEdicao(g, 'revisado', true); }
+    else if (campo === 'nat') mudarNatGrupo(g, v);
+    else { if (g.natureza) mudarNatGrupo(g, ''); mudarCatGrupo(g, catsDo(g.tipo).includes(v) ? v : 'Outros'); }
+  });
   telaImportar();
 }
+async function escolherCatGrupo(i, el) {
+  const g = S.imp.grupos[i], c = await selectCategoria(el, g.tipo);
+  if (c) mudarCatGrupo(g, c);
+  telaImportar();
+}
+function conferirGrupo(i) { const g = S.imp.grupos[i]; g.revisado = true; guardarEdicao(g, 'revisado', true); telaImportar(); }
 function alternarAuto(sit) { S.imp.autoAberto = S.imp.autoAberto === sit ? '' : sit; telaImportar(); }
 function pedirNome(i) {
   const g = S.imp.grupos[i];

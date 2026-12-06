@@ -56,8 +56,19 @@ const CATS_DESPESA = ['Alimentação', 'Lazer', 'Uber', 'Bens Materiais', 'Espor
 const CATS_RECEITA = ['GMAD', 'Apoio JG', 'Agência', 'Imediata Planejados', 'Outros'];
 const ICONE_CAT = { 'Alimentação': '🍽️', 'Lazer': '🎟️', 'Uber': '🚗', 'Bens Materiais': '🛍️', 'Esportes': '🏐', 'Assinaturas': '🔁', 'Barbearia': '💈', 'Negócios': '💼',
   'Estudos': '📚', 'Remédio': '💊', 'Saúde': '🩺', 'Moradia': '🏠', 'Transporte': '⛽', 'Familia': '👨‍👩‍👧', 'Outros': '•', 'GMAD': '🏢', 'Apoio JG': '🤝', 'Agência': '📣', 'Imediata Planejados': '🪚' };
+Object.assign(ICONE_CAT, { 'Transporte': '🚗', 'Lazer e Esportes': '🏐', 'Compras e Cuidados': '🛍️', 'Trabalho e Estudos': '💼', 'Saúde': '🩺', 'Casa': '🏠', 'Viagem': '✈️', 'Pets': '🐾', 'Presentes': '🎁', 'Investimentos': '📈' });
 const icone = c => ICONE_CAT[c] || '•';
-const catsDo = tipo => tipo === 'receita' ? CATS_RECEITA : CATS_DESPESA;
+// Categoria que foi juntada em outra: devolve a atual ("Uber" → "Transporte")
+function categoriaAtual(c, tipo) {
+  const ap = S.ajustes?.apelidosCategoria || {};
+  for (let i = 0; i < 6 && c && ap[tipo + '|' + c]; i++) c = ap[tipo + '|' + c];
+  return c;
+}
+// Lista de categorias: a sua (salva nos ajustes) ou a padrão
+function catsDo(tipo) {
+  const c = S.ajustes?.categorias?.[tipo];
+  return Array.isArray(c) && c.length ? c : (tipo === 'receita' ? CATS_RECEITA : CATS_DESPESA);
+}
 const FONTES_BASE = ['Neon Crédito', 'Neon Débito', 'Nubank Crédito', 'Nubank Débito', 'iFood Benefícios', 'Pix', 'Dinheiro', 'Outro'];
 const CARTOES_PADRAO = [
   { id: 'neon', nome: 'Neon Crédito', fechamento: null, vencimento: null },
@@ -176,7 +187,7 @@ function limitesPadrao() {
     const k = chaveMes(h.getFullYear(), h.getMonth() + 1 - i);
     S.txns.filter(t => t.type === 'despesa' && conta(t) && chaveDaData(t.date) === k).forEach(t => { tot[t.category] = (tot[t.category] || 0) + t.value; });
   }
-  const l = {}; CATS_DESPESA.forEach(c => { l[c] = Math.round((tot[c] || 0) / 3); }); return l;
+  const l = {}; catsDo('despesa').forEach(c => { l[c] = Math.round((tot[c] || 0) / 3); }); return l;
 }
 const limites = () => S.orc.limites || limitesPadrao();
 

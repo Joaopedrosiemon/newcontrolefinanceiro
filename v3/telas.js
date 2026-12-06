@@ -199,7 +199,7 @@ function telaAnalise() {
         <b style="min-width:130px;text-align:center">${P.rot}</b><button class="btn peq" onclick="navegarPeriodo(1)" ${podeAvancar ? '' : 'disabled'} aria-label="Seguinte">›</button></div>` : `<b>${P.rot}</b>`}
       <span class="tiny">${fmtDate(P.ini).slice(0, 5)} a ${fmtDate(P.fim).slice(0, 5)}</span>
       <span style="flex:1"></span>
-      <button class="btn peq" onclick="abrirOrcamento()">Orçamento</button>
+      <button class="btn peq" onclick="abrirCategorias()">Categorias</button><button class="btn peq" onclick="abrirOrcamento()">Orçamento</button>
     </div>
     <div class="kpis">
       <div class="kpi"><div class="kpi-rot">Gastos</div><div class="kpi-val num">${moeda0(gasto)}</div>
@@ -276,13 +276,13 @@ function abrirOrcamento() {
   const lims = limites(), med = limitesPadrao();
   abrirFolha('Orçamento do mês', `
     <p class="small muted" style="margin-top:0">Limite por categoria. Em cinza, a média dos 3 últimos meses.</p>
-    <div class="lista">${CATS_DESPESA.map((c, i) => `<div class="linha"><div class="ico">${icone(c)}</div><div class="meio"><div class="t1">${esc(c)}</div><div class="t2">média ${moeda0(med[c])}</div></div>
+    <div class="lista">${catsDo('despesa').map((c, i) => `<div class="linha"><div class="ico">${icone(c)}</div><div class="meio"><div class="t1">${esc(c)}</div><div class="t2">média ${moeda0(med[c])}</div></div>
       <input class="inp num" style="width:110px;text-align:right" type="number" min="0" step="10" id="lim-${i}" value="${Math.round(+lims[c] || 0)}"/></div>`).join('')}</div>`,
     { acao: `<button class="link-btn" style="font-weight:600" onclick="salvarOrcamento()">Salvar</button>` });
 }
 async function salvarOrcamento() {
   const antes = S.orc.limites, novo = {};
-  CATS_DESPESA.forEach((c, i) => { novo[c] = Math.max(0, Math.round(+$('#lim-' + i).value || 0)); });
+  catsDo('despesa').forEach((c, i) => { novo[c] = Math.max(0, Math.round(+$('#lim-' + i).value || 0)); });
   S.orc.limites = novo;
   try { await salvarOrc(); } catch { S.orc.limites = antes; toast('Erro ao salvar.'); return; }
   fecharFolha(); desenhar(); toast('Orçamento salvo.');
@@ -401,7 +401,27 @@ async function salvarCartao(id) {
 // ---------- Lançamento à mão e edição ----------
 function opcoesCat(tipo, sel) {
   return `<option value="">Escolher…</option>` + catsDo(tipo).map(c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')
-    + (sel && !catsDo(tipo).includes(sel) ? `<option selected>${esc(sel)}</option>` : '');
+    + (sel && !catsDo(tipo).includes(sel) ? `<option selected>${esc(sel)}</option>` : '')
+    + `<option value="__nova">+ Nova categoria…</option>`;
+}
+// Cria uma categoria nova (pergunta o nome) e devolve o nome, ou '' se cancelou
+async function novaCategoria(tipo) {
+  const n = titulo(espacos(prompt(`Nome da nova categoria de ${tipo === 'receita' ? 'receita' : 'gasto'}:`) || ''));
+  if (!n) return '';
+  const lista = [...catsDo(tipo)];
+  const ja = lista.find(c => chaveTexto(c) === chaveTexto(n));
+  if (ja) return ja;
+  S.ajustes.categorias = { despesa: [...catsDo('despesa')], receita: [...catsDo('receita')] };
+  S.ajustes.categorias[tipo] = [...lista.filter(c => c !== 'Outros'), n, ...(lista.includes('Outros') ? ['Outros'] : [])];
+  try { await salvarAjustes(); } catch { toast('Erro ao salvar a categoria.'); return ''; }
+  toast(`Categoria "${n}" criada.`);
+  return n;
+}
+async function selectCategoria(el, tipo) {
+  if (el.value !== '__nova') return el.value;
+  const n = await novaCategoria(tipo);
+  el.innerHTML = opcoesCat(tipo, n); el.value = n;
+  return n;
 }
 function opcoesFonte(sel) { return `<option value="">—</option>` + fontes().map(f => `<option ${f === sel ? 'selected' : ''}>${esc(f)}</option>`).join(''); }
 function trocarTipoForm(tipo) {
@@ -416,7 +436,7 @@ function formLancamento(t, novo) {
     <div class="seg" id="f-tipo" data-v="${t.type}" style="width:100%">${[['despesa', 'Gasto'], ['receita', 'Receita']].map(([v, r]) => `<button style="flex:1" data-v="${v}" class="${t.type === v ? 'ativo' : ''}" onclick="trocarTipoForm('${v}')">${r}</button>`).join('')}</div>
     <div class="campo"><label>Valor</label><input class="inp num" id="f-valor" type="number" step="0.01" min="0" inputmode="decimal" value="${t.value || ''}" style="font-size:24px;font-weight:600"/></div>
     <div class="campo"><label>Descrição</label><input class="inp" id="f-desc" list="f-descs" value="${esc(t.description || '')}"/><datalist id="f-descs">${descs.map(d => `<option value="${esc(d)}">`).join('')}</datalist></div>
-    <div class="dupla"><div class="campo"><label>Categoria</label><select class="inp" id="f-cat">${opcoesCat(t.type, t.category)}</select></div>
+    <div class="dupla"><div class="campo"><label>Categoria</label><select class="inp" id="f-cat" onchange="selectCategoria(this,$('#f-tipo').dataset.v)">${opcoesCat(t.type, t.category)}</select></div>
       <div class="campo"><label>Data</label><input class="inp" type="date" id="f-data" value="${isoDe(t.date || hojeStr())}"/></div></div>
     <div class="dupla"><div class="campo"><label>De onde saiu</label><select class="inp" id="f-fonte">${opcoesFonte(t.source || '')}</select></div>
       ${novo ? `<div class="campo" id="f-parc-campo"><label>Parcelas</label><input class="inp" type="number" min="1" max="48" id="f-parc" value="1"/></div>`
@@ -502,4 +522,78 @@ async function tirarDoControle(id, nat) {
   if (k) S.ajustes.regras[t.type + '|' + k] = { fora: nat };
   const lista = iguais.length > 1 ? iguais : [t];
   if (await removerTxns(lista)) { await salvarAjustes().catch(() => {}); fecharFolha(); desenhar(); toast(`${lista.length} lançamento(s) fora do controle.`); }
+}
+
+// ---------- Categorias: criar, renomear, juntar ----------
+const PROPOSTA_JUNTAR = [
+  { de: ['Uber', 'Transporte'], para: 'Transporte', marcado: true },
+  { de: ['Remédio', 'Saúde'], para: 'Saúde', marcado: true },
+  { de: ['Esportes', 'Lazer'], para: 'Lazer e Esportes', marcado: true },
+  { de: ['Barbearia', 'Bens Materiais'], para: 'Compras e Cuidados', marcado: true },
+  { de: ['Estudos', 'Negócios'], para: 'Trabalho e Estudos', marcado: true },
+  { de: ['Familia', 'Outros'], para: 'Outros', marcado: false },
+];
+function usoCategorias(tipo) { const o = {}; S.txns.forEach(t => { if (t.type === tipo && t.category) o[t.category] = (o[t.category] || 0) + 1; }); return o; }
+function abrirCategorias() {
+  const cd = catsDo('despesa'), usoD = usoCategorias('despesa'), usoR = usoCategorias('receita');
+  const prop = PROPOSTA_JUNTAR.filter(p => p.de.filter(c => cd.includes(c)).length >= 2);
+  const linhaCat = (c, tipo, uso) => `<div class="linha"><div class="ico">${icone(c)}</div><div class="meio"><div class="t1">${esc(c)}</div><div class="t2">${uso[c] || 0} lançamento(s)</div></div>
+    <button class="btn peq" data-c="${esc(c)}" onclick="renomearCategoria(this.dataset.c,'${tipo}')">Renomear</button>
+    <select class="pill" data-c="${esc(c)}" onchange="if(this.value)juntarUma(this.dataset.c,this.value,'${tipo}')"><option value="">Juntar com…</option>${catsDo(tipo).filter(x => x !== c).map(x => `<option>${esc(x)}</option>`).join('')}</select></div>`;
+  abrirFolha('Categorias', `
+    ${prop.length ? `<div class="secao" style="margin-top:4px">Proposta: de ${cd.length} para ${cd.length - prop.filter(p => p.marcado).reduce((s, p) => s + p.de.filter(c => cd.includes(c)).length - 1, 0)} categorias de gasto</div>
+    <div class="lista">${prop.map((p, i) => `<label class="linha toque"><input type="checkbox" id="pj-${i}" ${p.marcado ? 'checked' : ''}/>
+      <div class="meio"><div class="t1">${p.de.filter(c => cd.includes(c)).map(esc).join(' + ')} → <b>${esc(p.para)}</b></div>
+      <div class="t2">${p.de.filter(c => cd.includes(c)).map(c => `${esc(c)}: ${usoD[c] || 0}`).join(' · ')}</div></div></label>`).join('')}</div>
+    <div style="margin-top:10px"><button class="btn pri" style="width:100%" onclick="aplicarProposta()">Juntar as marcadas</button></div>
+    <p class="tiny">Os lançamentos antigos, o orçamento e as regras da importação mudam junto.</p>` : ''}
+    <div class="secao">Gastos</div><div class="lista">${cd.map(c => linhaCat(c, 'despesa', usoD)).join('')}</div>
+    <div style="margin-top:8px"><button class="btn peq" onclick="novaCategoria('despesa').then(n=>{if(n)abrirCategorias()})">+ Nova categoria de gasto</button></div>
+    <div class="secao">Receitas</div><div class="lista">${catsDo('receita').map(c => linhaCat(c, 'receita', usoR)).join('')}</div>
+    <div style="margin-top:8px"><button class="btn peq" onclick="novaCategoria('receita').then(n=>{if(n)abrirCategorias()})">+ Nova categoria de receita</button></div>`);
+  abrirCategorias._prop = prop;
+}
+// Junta categorias: troca nos lançamentos (inclusive antigos), nas regras e no orçamento
+async function juntarCategorias(pares, tipo) {
+  const mapa = new Map(pares.filter(([de, para]) => de !== para));
+  const nomes = [...new Set(pares.map(p => p[1]))];
+  if (!mapa.size && nomes.every(n => catsDo(tipo).includes(n))) return true;
+  const txAntes = [], ajAntes = JSON.stringify(S.ajustes), orcAntes = JSON.stringify(S.orc);
+  S.txns.forEach(t => { if (t.type === tipo && mapa.has(t.category)) { txAntes.push([t, t.category, t.legacy]); t.category = mapa.get(t.category); promover(t); } });
+  Object.entries(S.ajustes.regras).forEach(([k, r]) => { if (k.startsWith(tipo + '|') && mapa.has(r.c)) r.c = mapa.get(r.c); });
+  const ap = S.ajustes.apelidosCategoria = { ...(S.ajustes.apelidosCategoria || {}) };
+  mapa.forEach((para, de) => { ap[tipo + '|' + de] = para; Object.keys(ap).forEach(k => { if (k.startsWith(tipo + '|') && ap[k] === de) ap[k] = para; }); });
+  const lista = [];
+  catsDo(tipo).forEach(c => { const n = mapa.get(c) || c; if (!lista.includes(n)) lista.push(n); });
+  nomes.forEach(n => { if (!lista.includes(n)) lista.push(n); });
+  S.ajustes.categorias = { despesa: [...catsDo('despesa')], receita: [...catsDo('receita')] };
+  S.ajustes.categorias[tipo] = [...lista.filter(c => c !== 'Outros'), ...(lista.includes('Outros') ? ['Outros'] : [])];
+  let orcMudou = false;
+  if (tipo === 'despesa' && S.orc.limites) {
+    const l = { ...S.orc.limites };
+    mapa.forEach((para, de) => { if (de in l) { l[para] = (+l[para] || 0) + (+l[de] || 0); delete l[de]; orcMudou = true; } });
+    S.orc.limites = l;
+  }
+  try { if (txAntes.length) await salvarTxns(); await salvarAjustes(); if (orcMudou) await salvarOrc(); }
+  catch {
+    txAntes.forEach(([t, c, l]) => { t.category = c; t.legacy = l; });
+    S.ajustes = JSON.parse(ajAntes); S.orc = JSON.parse(orcAntes); toast('Erro ao salvar. Nada mudou.'); return false;
+  }
+  toast(`${txAntes.length} lançamento(s) atualizados.`);
+  return true;
+}
+async function aplicarProposta() {
+  const cd = catsDo('despesa'), pares = [];
+  abrirCategorias._prop.forEach((p, i) => { if ($('#pj-' + i)?.checked) p.de.filter(c => cd.includes(c)).forEach(c => pares.push([c, p.para])); });
+  if (!pares.length) { toast('Marque ao menos uma.'); return; }
+  if (await juntarCategorias(pares, 'despesa')) { fecharFolha(); desenhar(); abrirCategorias(); }
+}
+async function juntarUma(de, para, tipo) {
+  if (!confirm(`Juntar "${de}" em "${para}"? Todos os lançamentos de ${de} passam para ${para}.`)) { abrirCategorias(); return; }
+  if (await juntarCategorias([[de, para]], tipo)) { desenhar(); abrirCategorias(); }
+}
+async function renomearCategoria(de, tipo) {
+  const n = titulo(espacos(prompt(`Novo nome para "${de}":`, de) || ''));
+  if (!n || n === de) return;
+  if (await juntarCategorias([[de, n]], tipo)) { desenhar(); abrirCategorias(); }
 }
