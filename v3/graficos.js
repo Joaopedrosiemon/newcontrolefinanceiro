@@ -63,3 +63,40 @@ function graficoBarras(el, dados, { altura = 190, ref = null, refRot = '', cadaR
   el.onclick = mostrar;
   el.onmouseleave = () => { dica.style.display = 'none'; el.querySelectorAll('.barra.hover').forEach(b => b.classList.remove('hover')); };
 }
+
+// Gráfico de linhas (acumulado), uma escala só. series: [{ nome, classe, valores: [n|null], tracejada }]
+// rotulos: texto do eixo X por posição; dica(i) devolve o HTML da dica para a posição i.
+function graficoLinhas(el, series, rotulos, { altura = 210, dica } = {}) {
+  if (!el) return;
+  const W = Math.max(280, el.clientWidth || 600), H = altura, m = { t: 14, r: 84, b: 24, l: 50 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, n = rotulos.length;
+  const maxV = Math.max(1, ...series.flatMap(s => s.valores.filter(v => v != null)));
+  const passo = passoBonito(maxV, 3), topo = Math.ceil(maxV / passo) * passo;
+  const x = i => m.l + (n <= 1 ? iw / 2 : i * iw / (n - 1)), y = v => m.t + ih - (v / topo) * ih;
+  const cada = Math.max(1, Math.ceil(n / Math.floor(iw / 40)));
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img">`;
+  for (let v = 0; v <= topo + 0.001; v += passo) s += `<line class="grade" x1="${m.l}" x2="${m.l + iw}" y1="${y(v)}" y2="${y(v)}"/><text class="eixo" x="${m.l - 6}" y="${y(v) + 3}" text-anchor="end">${rotEixo(v)}</text>`;
+  rotulos.forEach((r, i) => { if (i % cada === 0 || i === n - 1) s += `<text class="eixo" x="${x(i)}" y="${H - 6}" text-anchor="middle">${esc(r)}</text>`; });
+  // rótulos no fim das linhas, sem sobrepor
+  const fins = [];
+  series.forEach(se => {
+    const pts = se.valores.map((v, i) => v == null ? null : [x(i), y(v)]).filter(Boolean);
+    if (!pts.length) return;
+    s += `<path class="linha-s ${se.classe}" ${se.tracejada ? 'stroke-dasharray="5 4"' : ''} d="M${pts.map(p => p.join(',')).join('L')}"/>`;
+    const u = pts[pts.length - 1]; if (!se.tracejada) s += `<circle class="ponto ${se.classe}" cx="${u[0]}" cy="${u[1]}" r="4"/>`;
+    fins.push({ y: u[1], x: u[0], nome: se.nome, classe: se.classe });
+  });
+  fins.sort((a, b) => a.y - b.y).forEach((f, i, arr) => { if (i && f.y - arr[i - 1].y < 13) f.y = arr[i - 1].y + 13; s += `<text class="rot-fim ${f.classe}" x="${f.x + 8}" y="${f.y + 4}">${esc(f.nome)}</text>`; });
+  s += `<line class="cruz" x1="0" x2="0" y1="${m.t}" y2="${m.t + ih}" style="display:none"/><rect class="alvo" x="${m.l}" y="${m.t}" width="${iw}" height="${ih}"/></svg><div class="dica"></div>`;
+  el.classList.add('graf'); el.innerHTML = s;
+  const cruz = el.querySelector('.cruz'), dc = el.querySelector('.dica');
+  const mover = e => {
+    const caixa = el.getBoundingClientRect(), px = (e.touches ? e.touches[0].clientX : e.clientX) - caixa.left;
+    const i = Math.max(0, Math.min(n - 1, Math.round((px - m.l) / (iw / Math.max(1, n - 1)))));
+    cruz.setAttribute('x1', x(i)); cruz.setAttribute('x2', x(i)); cruz.style.display = '';
+    dc.innerHTML = dica ? dica(i) : ''; dc.style.display = dica ? 'block' : 'none';
+    dc.style.left = Math.min(Math.max(x(i), 90), caixa.width - 90) + 'px'; dc.style.top = (m.t + 4) + 'px'; dc.style.transform = 'translate(-50%, 0)';
+  };
+  el.onmousemove = mover; el.ontouchstart = mover; el.ontouchmove = mover; el.onclick = mover;
+  el.onmouseleave = () => { cruz.style.display = 'none'; dc.style.display = 'none'; };
+}

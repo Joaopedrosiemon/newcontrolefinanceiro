@@ -185,12 +185,12 @@ function conta(t) {
 }
 function promover(t) { if (t.legacy) t.legacy = false; }
 function limitesPadrao() {
-  const h = new Date(); const tot = {};
-  for (let i = 1; i <= 3; i++) {
-    const k = chaveMes(h.getFullYear(), h.getMonth() + 1 - i);
-    S.txns.filter(t => t.type === 'despesa' && conta(t) && chaveDaData(t.date) === k).forEach(t => { tot[t.category] = (tot[t.category] || 0) + t.value; });
-  }
-  const l = {}; catsDo('despesa').forEach(c => { l[c] = Math.round((tot[c] || 0) / 3); }); return l;
+  // Média dos 3 meses completos mais recentes que têm dados (mês sem dados não entra como "gastou zero")
+  const h = new Date(), com = mesesComDados(), meses = [];
+  for (let i = 1; i <= 12 && meses.length < 3; i++) { const k = chaveMes(h.getFullYear(), h.getMonth() + 1 - i); if (com.has(k)) meses.push(k); }
+  const tot = {};
+  S.txns.filter(t => t.type === 'despesa' && conta(t) && meses.includes(chaveDaData(t.date))).forEach(t => { tot[t.category] = (tot[t.category] || 0) + t.value; });
+  const l = {}; catsDo('despesa').forEach(c => { l[c] = meses.length ? Math.round((tot[c] || 0) / meses.length) : 0; }); return l;
 }
 const limites = () => S.orc.limites || limitesPadrao();
 

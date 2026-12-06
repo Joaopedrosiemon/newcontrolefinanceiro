@@ -101,6 +101,7 @@ function telaInicio() {
         </div>
       </div>
       <div class="card c4"><div class="card-tit"><h3>Saldo nas contas</h3></div>${saldoHtml}</div>
+      <div class="card c12"><div class="card-tit"><h3>Últimos 12 meses</h3><button class="acao" onclick="S.ana.modo='mes';S.ana.mes='${mes}';irPara('analise')">Mês a mês ›</button></div>${cartao12(resumo12(mes), true)}</div>
       <div class="card c6" style="padding:16px 0 8px"><div class="card-tit" style="padding:0 16px"><h3>Onde foi o dinheiro</h3><button class="acao" onclick="S.ana.modo='mes';S.ana.mes='${mes}';irPara('analise')">Tudo ›</button></div>${catsHtml}</div>
       <div class="card c6" style="padding:16px 0 4px"><div class="card-tit" style="padding:0 16px"><h3>Faturas</h3><button class="acao" onclick="irPara('cartoes')">Cartões ›</button></div>${fatHtml}</div>
     </div>
@@ -119,6 +120,34 @@ function linhaTxn(t) {
 function abrirCategoria(cat) { S.ana.cat = cat; S.ana.catAberta = cat; irPara('analise'); }
 
 // ---------- Análise ----------
+// Receitas, gastos e quanto sobrou em cada um dos 12 meses até fimK (meses sem dados ficam marcados)
+function resumo12(fimK) {
+  const com = mesesComDados(), meses = [];
+  for (let i = 11; i >= 0; i--) {
+    const k = somarMeses(fimK, -i), [y, m] = k.split('-').map(Number);
+    const l = noIntervalo(new Date(y, m - 1, 1), new Date(y, m, 0));
+    meses.push({ k, rec: somar(l, 'receita'), gasto: somar(l, 'despesa'), vazio: !com.has(k), parcial: k === chaveHoje() });
+  }
+  const ok = meses.filter(x => !x.vazio);
+  const rec = r2(ok.reduce((a, x) => a + x.rec, 0)), gasto = r2(ok.reduce((a, x) => a + x.gasto, 0));
+  return { meses, rec, gasto, poupou: r2(rec - gasto), taxa: rec > 0 ? (rec - gasto) / rec : null, nMeses: ok.length };
+}
+function cartao12(R, compacto) {
+  const pct = R.taxa == null ? '—' : Math.round(R.taxa * 100) + '%';
+  const kp = (rot, v, cls, sub) => `<div><div class="kpi-rot">${rot}</div><div class="num ${cls}" style="font-weight:700;font-size:${compacto ? 19 : 22}px;letter-spacing:-.02em">${v}</div>${sub ? `<div class="tiny">${sub}</div>` : ''}</div>`;
+  const maxAbs = Math.max(1, ...R.meses.filter(x => !x.vazio).map(x => Math.abs(x.rec - x.gasto)));
+  return `<div class="kpis" style="grid-template-columns:repeat(4,1fr);gap:8px">
+      ${kp('Receitas', moeda0(R.rec), 'pos')}${kp('Gastos', moeda0(R.gasto), '')}${kp('Poupou', moeda0(R.poupou), R.poupou >= 0 ? 'pos' : 'neg')}${kp('Poupado', pct, R.poupou >= 0 ? 'pos' : 'neg', 'da receita')}
+    </div>
+    <div class="tiny" style="margin:8px 0 4px">Soma dos ${R.nMeses} mês(es) com dados nos últimos 12${R.nMeses < 12 ? `. ${12 - R.nMeses} sem dados ficam fora` : ''}.</div>
+    ${compacto ? '' : `<div class="tab12">
+      <div class="tab12-l cab"><span>Mês</span><span>Receitas</span><span>Gastos</span><span>Poupou</span></div>
+      ${R.meses.slice().reverse().map(x => x.vazio ? `<div class="tab12-l vazio"><span>${nomeMes(x.k, true)}</span><span class="tiny" style="grid-column:span 3">sem dados</span></div>` : `
+        <div class="tab12-l toque" onclick="S.ana.modo='mes';S.ana.mes='${x.k}';telaAnalise();scrollTo({top:0,behavior:'smooth'})"><span>${nomeMes(x.k, true)}${x.parcial ? ' <span class="tiny">até hoje</span>' : ''}</span>
+          <span class="num pos">${moeda0(x.rec)}</span><span class="num">${moeda0(x.gasto)}</span>
+          <span class="num ${x.rec - x.gasto >= 0 ? 'pos' : 'neg'}"><i class="barrinha ${x.rec - x.gasto >= 0 ? 'p' : 'n'}" style="width:${Math.round(Math.abs(x.rec - x.gasto) / maxAbs * 40)}px"></i>${moeda0(x.rec - x.gasto)}</span></div>`).join('')}
+    </div>`}`;
+}
 function periodoAnalise() {
   const hoje = inicioDia(new Date()), a = S.ana;
   if (a.modo === '30') {
@@ -174,8 +203,9 @@ function telaAnalise() {
     }
     return `<div class="cat-linha" data-cat="${esc(c)}" onclick="S.ana.catAberta=S.ana.catAberta===this.dataset.cat?'':this.dataset.cat;telaAnalise()">
       <div class="cat-top"><span class="cat-nome">${icone(c)} ${esc(c)}</span>
-        <span class="num">${moeda(v)} <span class="tiny">${gasto ? Math.round(v / gasto * 100) : 0}%${lim ? ` · limite ${moeda0(lim)}` : ''}</span></span></div>
-      <div class="prog ${p > 1 ? 'estouro' : p > .85 ? 'alerta' : ''}"><i style="width:${lim ? Math.min(100, p * 100) : (gasto ? v / cats[0][1] * 100 : 0)}%"></i></div>${det}</div>`;
+        <span class="num">${moeda(v)} <span class="tiny">${gasto ? Math.round(v / gasto * 100) : 0}%</span></span></div>
+      <div class="prog"><i style="width:${cats[0][1] ? v / cats[0][1] * 100 : 0}%"></i></div>
+      ${lim ? `<div class="tiny" style="margin-top:3px">${p > 1 ? `<span class="neg">acima do limite de ${moeda0(lim)}</span>` : `limite ${moeda0(lim)} · ${Math.round(p * 100)}% usado`}</div>` : ''}${det}</div>`;
   }).join('') || '<p class="muted small" style="padding:0 16px">Nenhum gasto no período.</p>';
 
   // Lançamentos
@@ -210,10 +240,10 @@ function telaAnalise() {
       <div class="kpi"><div class="kpi-rot">Média por dia</div><div class="kpi-val num">${moeda0(gasto / dias)}</div><div class="kpi-sub">${dias} dias</div></div>
     </div>
     <div class="grid" style="margin-top:16px">
-      <div class="card c12"><div class="card-tit"><h3>${a.modo === 'ano' ? 'Gastos por mês' : 'Gastos por dia'}</h3><span class="tiny" id="g1-leg"></span></div><div id="g1"></div></div>
+      <div class="card c12"><div class="card-tit"><h3>${a.modo === 'ano' ? 'Gastos por mês' : 'Ritmo do gasto'}</h3><span class="tiny">${a.modo === 'ano' ? '' : 'acumulado no período'}</span></div>
+        <div id="ritmo-txt" class="small" style="margin:-4px 0 8px"></div><div id="g1"></div><div class="legenda-graf" id="g1-leg"></div><div id="maiores"></div></div>
       <div class="card c6" style="padding:16px 0 8px"><div class="card-tit" style="padding:0 16px"><h3>Categorias</h3><span class="tiny">toque para detalhar</span></div>${catsHtml}</div>
-      <div class="card c6"><div class="card-tit"><h3>Últimos 12 meses</h3></div><div id="g2"></div>
-        <div class="legenda-graf"><span><i style="background:var(--bar)"></i>Gastos do mês</span><span><i style="background:url(#hachura);border:1px solid var(--fill-2)"></i>Sem dados</span><span><i style="border-top:2px dashed var(--label-2);height:0;border-radius:0;vertical-align:3px"></i>Média dos meses com dados</span></div></div>
+      <div class="card c6"><div class="card-tit"><h3>Últimos 12 meses</h3><span class="tiny">até ${nomeMes(a.modo === 'mes' ? a.mes : chaveHoje(), true)}</span></div>${cartao12(resumo12(a.modo === 'mes' ? a.mes : chaveHoje()))}</div>
     </div>
     <div class="secao" id="lanc">Lançamentos</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
@@ -241,25 +271,28 @@ function telaAnalise() {
     }
     graficoBarras($('#g1'), dados);
   } else {
-    const dados = [], porDia = {};
-    l.filter(t => t.type === 'despesa').forEach(t => { porDia[t.date] = (porDia[t.date] || 0) + t.value; });
-    for (let d = new Date(P.ini); d <= P.fim; d = somarDias(d, 1)) {
-      const k = fmtDate(d), v = r2(porDia[k] || 0);
-      dados.push({ rot: String(d.getDate()), valor: v, dica: `<b>${moeda(v)}</b>${capitalizar(DIAS_SEMANA[d.getDay()])}, ${k.slice(0, 5)}` });
-    }
-    const media = gasto / dias;
-    graficoBarras($('#g1'), dados, { ref: media, refRot: 'média ' + moeda0(media) });
+    // Ritmo: gasto acumulado dia a dia, contra o período anterior e o ritmo do orçamento
+    const acum = (ini, nDias, lista) => { const por = {}; lista.filter(t => t.type === 'despesa').forEach(t => { por[t.date] = (por[t.date] || 0) + t.value; });
+      let s2 = 0; return Array.from({ length: nDias }, (_, i) => r2(s2 += por[fmtDate(somarDias(ini, i))] || 0)); };
+    const nDias = a.modo === 'mes' ? new Date(P.ini.getFullYear(), P.ini.getMonth() + 1, 0).getDate() : 30;
+    const atual = acum(P.ini, dias, l), atualCheio = [...atual, ...Array(nDias - dias).fill(null)];
+    const ant = acum(P.pIni, nDias, noIntervalo(P.pIni, a.modo === 'mes' ? new Date(P.pIni.getFullYear(), P.pIni.getMonth() + 1, 0) : P.pFim));
+    const limTot = a.modo === 'mes' ? Object.values(lims).reduce((x, y) => x + (+y || 0), 0) : 0;
+    const orc = limTot ? Array.from({ length: nDias }, (_, i) => r2(limTot / nDias * (i + 1))) : null;
+    const series = [{ nome: a.modo === 'mes' ? 'Este mês' : 'Últimos 30 dias', classe: 's1', valores: atualCheio }];
+    if (!semDadosAnt) series.push({ nome: a.modo === 'mes' ? 'Mês anterior' : '30 dias antes', classe: 's2', valores: ant });
+    if (orc) series.push({ nome: 'Orçamento', classe: 's3', valores: orc, tracejada: true });
+    const rot = Array.from({ length: nDias }, (_, i) => a.modo === 'mes' ? String(i + 1) : fmtDate(somarDias(P.ini, i)).slice(0, 5));
+    graficoLinhas($('#g1'), series, rot, { dica: i => `<b>${rot[i]}${a.modo === 'mes' ? ' de ' + MESES[P.ini.getMonth()] : ''}</b>` + series.map(se => se.valores[i] == null ? '' : `<div>${esc(se.nome)}: <span class="num">${moeda0(se.valores[i])}</span></div>`).join('') });
+    $('#g1-leg').innerHTML = series.map(se => `<span><i class="leg-${se.classe}"></i>${esc(se.nome)}</span>`).join('');
+    const hojeAcum = atual[dias - 1] || 0, antMesmo = ant[dias - 1], orcMesmo = orc ? orc[dias - 1] : null;
+    $('#ritmo-txt').innerHTML = `Até o dia ${a.modo === 'mes' ? P.fim.getDate() : fmtDate(P.fim).slice(0, 5)}: <b class="num">${moeda0(hojeAcum)}</b>` +
+      (antMesmo != null && !semDadosAnt ? ` · no mesmo ponto antes: <span class="num">${moeda0(antMesmo)}</span> (<span class="${hojeAcum > antMesmo ? 'neg' : 'pos'}">${hojeAcum > antMesmo ? '+' : '−'}${moeda0(Math.abs(hojeAcum - antMesmo))}</span>)` : '') +
+      (orcMesmo ? ` · orçamento até aqui: <span class="num">${moeda0(orcMesmo)}</span>` : '');
+    // Os maiores gastos do período: explicam os degraus da curva
+    const top = l.filter(t => t.type === 'despesa').sort((x, y) => y.value - x.value).slice(0, 3);
+    $('#maiores').innerHTML = top.length ? `<div class="secao" style="margin:14px 0 6px">Maiores gastos do período</div><div class="lista" style="box-shadow:none;background:transparent">${top.map(linhaTxn).join('')}</div>` : '';
   }
-  // Gráfico 2: 12 meses
-  const d12 = []; const fimK = a.modo === 'mes' ? a.mes : chaveHoje();
-  for (let i = 11; i >= 0; i--) {
-    const k = somarMeses(fimK, -i), [y, m] = k.split('-').map(Number);
-    const v = somar(noIntervalo(new Date(y, m - 1, 1), new Date(y, m, 0)), 'despesa');
-    d12.push({ rot: MESES_CURTOS[m - 1], valor: v, vazio: !com.has(k), fraca: k === chaveHoje(), dica: com.has(k) ? `<b>${moeda(v)}</b>${nomeMes(k)}${k === chaveHoje() ? ' (até hoje)' : ''}` : `<b>Sem dados</b>${nomeMes(k)}` });
-  }
-  const cheios = d12.filter(d => !d.vazio && !d.fraca);
-  const med12 = cheios.length ? cheios.reduce((s, d) => s + d.valor, 0) / cheios.length : null;
-  graficoBarras($('#g2'), d12, { ref: med12, altura: 170, cadaRot: 2 });
 }
 
 function exportarCSV() {
