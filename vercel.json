@@ -3,6 +3,10 @@
     {
       "source": "/",
       "destination": "/controle-financeiro.html"
+    },
+    {
+      "source": "/v3",
+      "destination": "/v3/index.html"
     }
   ]
 }
