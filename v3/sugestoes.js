@@ -2,6 +2,11 @@
 // Valem só enquanto você não decidiu: o que você escolhe na importação vira regra e passa na frente.
 // "p": correção pedida no chat — vale por cima da sua regra antiga. "propria": sua outra conta (não é gasto nem receita).
 const SUGESTOES = {
+  "16taexe": {"c":"Lazer","p":1},
+  "17syj3c": {"c":"Lazer","p":1},
+  "hoj08m": {"c":"Alimentação","d":"Antônio (Lanche)","p":1},
+  "xa7kb1": {"fora":"terceiro","p":1},
+  "fywght": {"fora":"terceiro","p":1},
   "1411cze": {"c":"Imediata Planejados"},
   "1qwrqjb": {"fora":"empresa"},
   "i3v71d": {"fora":"empresa"},
@@ -34,15 +39,11 @@ const SUGESTOES = {
   "14xmlyo": {"c":"Outros"},
   "fny1a8": {"c":"Outros"},
   "1f8b1qb": {"c":"Outros"},
-  "17syj3c": {"c":"Outros"},
   "exdgyv": {"c":"Outros"},
   "17fktdq": {"c":"Outros"},
-  "16taexe": {"c":"Outros"},
-  "xa7kb1": {"c":"Outros"},
   "1nye1ql": {"c":"Outros"},
   "1v1kaxx": {"c":"Outros"},
   "1hiyym4": {"c":"Outros"},
-  "hoj08m": {"c":"Outros"},
   "th9r06": {"c":"Outros"},
   "71yncn": {"c":"Outros"},
   "18h5enx": {"c":"Outros"},
