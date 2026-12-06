@@ -233,7 +233,7 @@ function classificar() {
     if (limpo.pessoa && ehMeuNome(limpo.pessoa)) { l.situacao = 'propria'; l.incluir = false; l.nota = 'entre suas contas'; }
     else if (!proprio && RE_PAGAMENTO_FATURA.test(chaveTexto(desc))) { l.situacao = 'pagamento'; l.incluir = false; l.nota = cartao ? 'pagamento da fatura' : 'pagamento de fatura: as compras já contam no cartão'; }
     else if (!proprio) {
-      const ch = tipo + '|' + chaveDesc(desc), r = S.ajustes.regras[ch];
+      const ch = tipo + '|' + chaveDesc(desc), sp = sugestaoPara(ch), r = sp?.p ? null : S.ajustes.regras[ch];
       if (r && NOTA_NATUREZA[r.fora]) { aplicarNatureza(l, r.fora); l.motivo = 'você já marcou assim'; }
       else if (!r) { const sg = sugestaoPara(ch); if (sg && NOTA_NATUREZA[sg.fora]) { aplicarNatureza(l, sg.fora); l.motivo = 'sugestão: confira'; } }
     }
@@ -263,10 +263,10 @@ function agrupar() {
     g.motivo = g.linhas.find(l => l.motivo)?.motivo || '';
     g.natureza = g.linhas[0].natureza;
     g.linhas.forEach(l => { if (!l.categoria && g.categoria) l.categoria = g.categoria; });
-    const sug = sugestaoPara(g.chave), suaDecisao = /você já/.test(g.motivo);
+    const sug = sugestaoPara(g.chave), suaDecisao = /você já/.test(g.motivo) && !sug?.p;
     if (sug && !suaDecisao) {
       if (sug.fora) mudarNatGrupo(g, sug.fora, true); else if (sug.c) mudarCatGrupo(g, categoriaAtual(sug.c, g.tipo), true);
-      g.motivo = 'sugestão: confira';
+      g.motivo = sug.p ? 'como você pediu no chat' : 'sugestão: confira';
     }
     const ed = imp.edicoes?.[g.chave];
     if (ed) { if (ed.categoria !== undefined) mudarCatGrupo(g, ed.categoria, true); if (ed.natureza !== undefined) mudarNatGrupo(g, ed.natureza, true); if (ed.nome) renomearGrupo(g, ed.nome, true); if (ed.revisado) g.revisado = true; }

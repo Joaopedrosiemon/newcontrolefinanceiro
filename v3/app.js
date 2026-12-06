@@ -45,7 +45,7 @@ function titulo(s) {
     if (!w) return w;
     const l = w.toLocaleLowerCase('pt-BR');
     if (i > 0 && peq.has(l)) return l;
-    if (/^[A-Z]{2,4}$/.test(w)) return w;
+    if (/^[A-Z]{2,3}$/.test(w)) return w;
     return l.split('-').map(p => p.charAt(0).toLocaleUpperCase('pt-BR') + p.slice(1)).join('-');
   }).join(' ');
 }

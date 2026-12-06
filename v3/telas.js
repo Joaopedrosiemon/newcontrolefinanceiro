@@ -681,7 +681,9 @@ function gruposExistentes() {
     g.nome = Object.entries(nomes).sort((a, b) => b[1] - a[1])[0][0] || '(sem descrição)';
     g.total = r2(g.itens.reduce((s, t) => s + t.value, 0));
     g.ultima = Math.max(...g.itens.map(t => parseDate(t.date).getTime()));
-    g.sug = g.fora ? null : sugestaoExistente(g);
+    const sp = g.extrato ? sugestaoPara(g.regra) : null;
+    g.sug = g.fora ? (sp?.p && sp.c ? { c: categoriaAtual(sp.c, g.tipo), volta: true, motivo: 'como você pediu no chat' } : null) : sugestaoExistente(g);
+    if (!g.fora && sp?.p && sp.c && categoriaAtual(sp.c, g.tipo) !== g.cat) g.sug = { c: categoriaAtual(sp.c, g.tipo), motivo: 'como você pediu no chat' };
     return g;
   });
 }
@@ -707,6 +709,7 @@ function telaRevisao() {
       <div class="grupo-l1"><div class="ico">${g.fora === 'empresa' ? '💼' : '🔁'}</div>
         <div class="meio"><div class="grupo-nome">${esc(g.nome)}</div><div class="tiny">${g.itens.length > 1 ? g.itens.length + '× · ' : ''}fora do controle: ${g.fora === 'empresa' ? 'da empresa' : 'de outra pessoa'}</div></div>
         <div class="dir num grupo-val" style="font-weight:600">${g.tipo === 'receita' ? '+' : ''}${moeda(g.total)}</div></div>
+      ${g.sug?.volta ? `<div class="grupo-l2"><span class="small" style="color:var(--blue)">💡 É pessoal: <b>${esc(g.sug.c)}</b></span><span class="tiny">${esc(g.sug.motivo)}</span><button class="btn peq pri" onclick="rvAplicarSug(${i})">Aplicar</button></div>` : ''}
       <div class="grupo-l2">
         <select class="pill" onchange="rvVoltar(${i},this)" aria-label="Voltar para pessoal">${opcoesCat(g.tipo, '').replace('Escolher…', 'É pessoal → categoria…')}</select>
         <button class="exp" onclick="rvFora(${i},'${g.fora === 'empresa' ? 'terceiro' : 'empresa'}')">Mudar para ${g.fora === 'empresa' ? 'de terceiro' : 'empresa'}</button>
@@ -791,18 +794,18 @@ async function rvRenomear(i) {
 }
 async function rvAplicarSug(i) {
   const g = S._rvVis[i], s = g.sug; if (!s) return;
+  if (s.volta) { if (g.extrato) S.ajustes.regras[g.regra] = { c: s.c }; if (await voltarParaPessoal(g.itens, s.c)) { await salvarAjustes().catch(() => {}); telaRevisao(); } return; }
   if (s.fora) return rvFora(i, s.fora);
   if (!s.c) { toast('Escolha a categoria na lista.'); return; }
   if (await rvMudar([g], t => { t.category = s.c; }, () => ({ c: s.c }))) telaRevisao();
 }
 async function rvAplicarTodas() {
-  const cat = S._rvVis.filter(g => g.sug?.c), fora = S._rvVis.filter(g => g.sug?.fora);
-  const n = cat.reduce((s, g) => s + g.itens.length, 0) + fora.reduce((s, g) => s + g.itens.length, 0);
-  if (!confirm(`Aplicar ${cat.length + fora.length} sugestão(ões), ${n} lançamento(s)?${fora.length ? ` ${fora.length} grupo(s) saem do controle pessoal.` : ''}`)) return;
+  const volta = S._rvVis.filter(g => g.sug?.volta), cat = S._rvVis.filter(g => g.sug?.c && !g.sug.volta), fora = S._rvVis.filter(g => g.sug?.fora);
+  const n = [...volta, ...cat, ...fora].reduce((s, g) => s + g.itens.length, 0);
+  if (!confirm(`Aplicar ${volta.length + cat.length + fora.length} sugestão(ões), ${n} lançamento(s)?${fora.length ? ` ${fora.length} grupo(s) saem do controle pessoal.` : ''}${volta.length ? ` ${volta.length} grupo(s) voltam para pessoal.` : ''}`)) return;
+  for (const g of volta) { if (g.extrato) S.ajustes.regras[g.regra] = { c: g.sug.c }; if (!(await voltarParaPessoal(g.itens, g.sug.c))) return; }
+  if (volta.length) await salvarAjustes().catch(() => {});
   if (cat.length && !(await rvMudar(cat, (t, g) => { t.category = g.sug.c; }, g => ({ c: g.sug.c })))) return;
-  if (fora.length) {
-    fora.forEach(g => { if (g.extrato) S.ajustes.regras[g.regra] = { fora: g.sug.fora }; });
-    for (const g of fora) if (!(await moverParaFora(g.itens, g.sug.fora))) return;
-  }
+  for (const g of fora) { if (g.extrato) S.ajustes.regras[g.regra] = { fora: g.sug.fora }; if (!(await moverParaFora(g.itens, g.sug.fora))) return; }
   toast('Sugestões aplicadas.'); telaRevisao();
 }

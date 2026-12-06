@@ -1,5 +1,6 @@
 // Sugestões de classificação para grupos do extrato, pela chave do grupo codificada (sem nomes no código).
 // Valem só enquanto você não decidiu: o que você escolhe na importação vira regra e passa na frente.
+// "p": correção pedida no chat — vale por cima da sua regra antiga.
 const SUGESTOES = {
   "1411cze": {"c":"Imediata Planejados"},
   "1qwrqjb": {"fora":"empresa"},
@@ -12,9 +13,9 @@ const SUGESTOES = {
   "cbhrim": {"fora":"empresa"},
   "gaptv1": {"fora":"empresa"},
   "1vkz2wj": {"fora":"empresa"},
-  "170zoil": {"fora":"empresa"},
+  "170zoil": {"c":"Lazer","p":1},
   "1wj7jnl": {"fora":"empresa"},
-  "cx1ukz": {"fora":"empresa"},
+  "cx1ukz": {"c":"Lazer","p":1},
   "1cucvnw": {"c":"Outros"},
   "1gi5qno": {"fora":"terceiro"},
   "1waocrk": {"fora":"terceiro"},
