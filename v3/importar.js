@@ -230,7 +230,10 @@ function classificar() {
     if (cartao) { if (imp.fatura) l.fatura = imp.fatura; else if (installment && cartaoConfigurado(cartao)) l.fatura = somarMeses(faturaPelaData(cartao, b.data), +installment.split('/')[0] - 1); }
     if (b.categoria) { l.categoria = categoriaAtual(b.categoria, tipo); l.motivo = 'do arquivo'; }
     else { const s = sugerirCategoria(desc, tipo, ind); l.categoria = s.categoria; l.motivo = s.motivo; if (s.descricao) l.descricao = s.descricao; }
-    if (limpo.pessoa && ehMeuNome(limpo.pessoa)) { l.situacao = 'propria'; l.incluir = false; l.nota = 'entre suas contas'; }
+    if (limpo.pessoa && ehMeuNome(limpo.pessoa) && tipo === 'receita' && S.ajustes.entradaPropriaReceita !== false) {
+      l.descricao = l.descricaoBase = 'Transferência da Conta Salário'; l.categoria = categoriaAtual('GMAD', 'receita'); l.motivo = 'dinheiro que veio da sua conta salário';
+    }
+    else if (limpo.pessoa && ehMeuNome(limpo.pessoa)) { l.situacao = 'propria'; l.incluir = false; l.nota = 'entre suas contas'; }
     else if (!proprio && RE_PAGAMENTO_FATURA.test(chaveTexto(desc))) { l.situacao = 'pagamento'; l.incluir = false; l.nota = cartao ? 'pagamento da fatura' : 'pagamento de fatura: as compras já contam no cartão'; }
     else if (!proprio) {
       const ch = tipo + '|' + chaveDesc(desc), sp = sugestaoPara(ch), r = sp?.p ? null : S.ajustes.regras[ch];
@@ -375,6 +378,8 @@ function telaImportar() {
         ${cartao ? `<div class="campo"><label>Fatura</label><select class="inp" onchange="S.imp.fatura=this.value;reclassificar()"><option value="">Pela data de cada compra</option>
           ${meses.map(k => `<option value="${k}" ${k === imp.fatura ? 'selected' : ''}>Tudo na de ${nomeMes(k, true)}</option>`).join('')}</select></div>`
         : `<div class="campo"><label>Seus nomes (Pix entre suas contas não conta)</label><input class="inp" value="${esc((S.ajustes.meusNomes || []).join(', '))}" placeholder="Seu nome completo" onchange="mudarMeusNomes(this.value)"/></div>`}
+      ${!m.cartao && !m.proprio ? `<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" ${S.ajustes.entradaPropriaReceita !== false ? 'checked' : ''} onchange="S.ajustes.entradaPropriaReceita=this.checked;salvarAjustes().catch(()=>{});reclassificar()"/>
+        Dinheiro que chega das suas outras contas conta como <b>receita</b> (o salário cai numa conta que não está aqui)</label>` : ''}
       </div>`}
       ${m.saldo ? `<div class="tiny" style="margin-top:10px">Saldo no extrato: <b class="num">${moeda(m.saldo.valor)}</b> em ${m.saldo.data} — vai para o Início.</div>` : ''}
     </div>

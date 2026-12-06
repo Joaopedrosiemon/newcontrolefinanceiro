@@ -45,6 +45,8 @@ function telaInicio() {
   const avisos = [];
   const falta = mesesSemDados();
   if (falta.length) avisos.push(['📭', `<b>Sem dados em ${faixaMeses(falta)}.</b> Esses meses ficam fora das médias até você importar os extratos.`, `<button class="btn peq" onclick="irPara('importar')">Importar</button>`]);
+  const pv = previstosSeparados();
+  if (pv.rec.length || pv.desp.length) avisos.push(['🗓️', `<b>Pendentes antigos:</b> ${[pv.rec.length ? `${pv.rec.length} receita(s) prevista(s) (ex.: Comissão 12/12)` : '', pv.desp.length ? `${pv.desp.length} gasto(s) que ficaram pendentes` : ''].filter(Boolean).join(' e ')}. Não entram nas contas até você decidir.`, `<button class="btn peq" onclick="abrirPrevistos()">Resolver</button>`]);
   const semCat = S.txns.filter(t => conta(t) && !t.category).length;
   if (semCat) avisos.push(['🏷️', `<b>${semCat} lançamento(s) sem categoria.</b>`, `<button class="btn peq" onclick="S.ana.filtro='semcat';S.ana.modo='ano';irPara('analise')">Ver</button>`]);
   const ultimas = Object.entries(S.ajustes.ultimaImportacao || {});
@@ -110,13 +112,47 @@ function telaInicio() {
     <div class="lista">${recentes.map(linhaTxn).join('') || '<div class="linha muted">Nada ainda. Comece importando um extrato.</div>'}</div>`;
 }
 
+// Previsto: lançado como pendente fora do cartão (simulação/recorrência antiga). Não entra nas contas.
+const previsto = t => !efetivado(t) && !cartaoDaFonte(t.source);
 function linhaTxn(t) {
   const rec = t.type === 'receita';
   return `<div class="linha toque" onclick="abrirEdicao('${esc(t.id)}')">
     <div class="ico">${t.category ? icone(t.category) : '🏷️'}</div>
     <div class="meio"><div class="t1">${esc(t.description || '(sem descrição)')}${t.installment ? ` <span class="tiny">${esc(t.installment)}</span>` : ''}</div>
       <div class="t2">${t.category ? esc(t.category) : '<span style="color:var(--orange)">sem categoria</span>'}${t.source ? ' · ' + esc(t.source) : ''}</div></div>
-    <div class="dir num ${rec ? 'pos' : ''}" style="font-weight:500">${rec ? '+' : ''}${moeda(t.value)}</div></div>`;
+    <div class="dir num ${previsto(t) ? 'muted' : rec ? 'pos' : ''}" style="font-weight:500">${previsto(t) ? '<span class="tag">previsto</span> ' : ''}${rec ? '+' : ''}${moeda(t.value)}</div></div>`;
+}
+function previstosSeparados() {
+  const hoje = inicioDia(new Date()), l = S.txns.filter(previsto).sort((a, b) => parseDate(a.date) - parseDate(b.date));
+  return { rec: l.filter(t => t.type === 'receita'), desp: l.filter(t => t.type === 'despesa' && inicioDia(parseDate(t.date)) <= hoje) };
+}
+function abrirPrevistos() {
+  const { rec, desp } = previstosSeparados();
+  const item = (t, cls, marcado) => `<label class="linha toque"><input type="checkbox" class="${cls}" value="${esc(t.id)}" ${marcado ? 'checked' : ''}/>
+      <div class="meio"><div class="t1">${esc(t.description)}</div><div class="t2">${t.date} · ${esc(t.category || '')}</div></div>
+      <div class="dir num ${t.type === 'receita' ? 'pos' : ''}">${moeda(t.value)}</div></label>`;
+  abrirFolha('Pendentes antigos', `
+    ${rec.length ? `<div class="secao" style="margin-top:4px">Receitas previstas · ${rec.length}</div>
+    <p class="small muted" style="margin:0 4px 8px">Simulações e recorrências lançadas à mão (ex.: Comissão 12/12). A receita de verdade vem do extrato: o normal é apagar.</p>
+    <div class="lista">${rec.map(t => item(t, 'pv-r', true)).join('')}</div>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn perigo" style="flex:1" onclick="previstosAcao('pv-r','apagar')">Apagar marcadas</button><button class="btn" style="flex:1" onclick="previstosAcao('pv-r','confirmar')">Aconteceram</button></div>` : ''}
+    ${desp.length ? `<div class="secao">Gastos pendentes já vencidos · ${desp.length}</div>
+    <p class="small muted" style="margin:0 4px 8px">Ficaram "pendentes" no sistema antigo, sem cartão informado. Muitos são compras reais (ex.: cartão de abril). Confirme os que aconteceram; hoje eles não entram nas contas.</p>
+    <div class="lista">${desp.map(t => item(t, 'pv-d', true)).join('')}</div>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn pri" style="flex:1" onclick="previstosAcao('pv-d','confirmar')">Aconteceram</button><button class="btn perigo" style="flex:1" onclick="previstosAcao('pv-d','apagar')">Apagar marcados</button></div>` : ''}
+    ${!rec.length && !desp.length ? '<div class="lista"><div class="linha muted">Nada pendente.</div></div>' : ''}`);
+}
+async function previstosAcao(cls, acao) {
+  const ids = new Set([...document.querySelectorAll('.' + cls + ':checked')].map(e => e.value));
+  const lista = S.txns.filter(t => ids.has(t.id)); if (!lista.length) { toast('Marque ao menos um.'); return; }
+  if (acao === 'apagar') {
+    if (!confirm(`Apagar ${lista.length} lançamento(s)?`)) return;
+    if (await removerTxns(lista)) { desenhar(); abrirPrevistos(); toast(`${lista.length} apagado(s).`); }
+  } else {
+    const antes = lista.map(t => [t, t.status, t.legacy]); lista.forEach(t => { t.status = 'efetivado'; promover(t); });
+    try { await salvarTxns(); } catch { antes.forEach(([t, s, l]) => { t.status = s; t.legacy = l; }); toast('Erro ao salvar.'); return; }
+    desenhar(); abrirPrevistos(); toast(`${lista.length} confirmado(s): agora entram nas contas.`);
+  }
 }
 function abrirCategoria(cat) { S.ana.cat = cat; S.ana.catAberta = cat; irPara('analise'); }
 
