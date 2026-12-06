@@ -766,7 +766,7 @@ function gruposExistentes() {
     const sp = g.extrato ? sugestaoPara(g.regra) : null;
     const chat = 'como você pediu no chat';
     g.sug = g.fora ? null : sugestaoExistente(g);
-    if (sp?.p && !S.ajustes.regras[g.regra]?.manual) {
+    if (S.ajustes.ignorar?.[g.chave]) { g.sug = null; } else if (sp?.p && !S.ajustes.regras[g.regra]?.manual) {
       if (sp.propria) g.sug = { propria: true, motivo: chat };
       else if (sp.c && g.fora) g.sug = { c: categoriaAtual(sp.c, g.tipo), d: sp.d, volta: true, motivo: chat };
       else if (sp.c && (categoriaAtual(sp.c, g.tipo) !== g.cat || (sp.d && sp.d !== g.nome))) g.sug = { c: categoriaAtual(sp.c, g.tipo), d: sp.d, motivo: chat };
@@ -798,8 +798,8 @@ function telaRevisao() {
       <div class="grupo-l1"><div class="ico">${{ empresa: '💼', terceiro: '🔁', devolucao: '↩︎' }[g.fora] || '•'}</div>
         <div class="meio"><div class="grupo-nome">${esc(g.nome)}</div><div class="tiny">${g.itens.length > 1 ? g.itens.length + '× · ' : ''}fora do controle: ${{ empresa: 'da empresa (abate da receita da Imediata)', terceiro: 'de outra pessoa', devolucao: 'devolvido à conta salário (abate da receita)' }[g.fora] || g.fora}</div></div>
         <div class="dir num grupo-val" style="font-weight:600">${g.tipo === 'receita' ? '+' : ''}${moeda(g.total)}</div></div>
-      ${g.sug && !g.sug.volta ? `<div class="grupo-l2"><span class="small" style="color:var(--blue)">💡 ${g.sug.propria ? 'É sua outra conta: sai daqui' : g.sug.fora === 'empresa' ? 'É da empresa (abate da receita)' : 'É de outra pessoa'}${g.sug.d ? ` como "${esc(g.sug.d)}"` : ''}</span><span class="tiny">${esc(g.sug.motivo)}</span><button class="btn peq pri" onclick="rvAplicarSug(${i})">Aplicar</button></div>` : ''}
-      ${g.sug?.volta ? `<div class="grupo-l2"><span class="small" style="color:var(--blue)">💡 É pessoal: <b>${esc(g.sug.c)}</b>${g.sug.d ? ` como "${esc(g.sug.d)}"` : ''}</span><span class="tiny">${esc(g.sug.motivo)}</span><button class="btn peq pri" onclick="rvAplicarSug(${i})">Aplicar</button></div>` : ''}
+      ${g.sug && !g.sug.volta ? `<div class="grupo-l2"><span class="small" style="color:var(--blue)">💡 ${g.sug.propria ? 'É sua outra conta: sai daqui' : g.sug.fora === 'empresa' ? 'É da empresa (abate da receita)' : 'É de outra pessoa'}${g.sug.d ? ` como "${esc(g.sug.d)}"` : ''}</span><span class="tiny">${esc(g.sug.motivo)}</span><button class="btn peq pri" onclick="rvAplicarSug(${i})">Aplicar</button><button class="btn peq" onclick="rvIgnorar(${i})">Ignorar</button></div>` : ''}
+      ${g.sug?.volta ? `<div class="grupo-l2"><span class="small" style="color:var(--blue)">💡 É pessoal: <b>${esc(g.sug.c)}</b>${g.sug.d ? ` como "${esc(g.sug.d)}"` : ''}</span><span class="tiny">${esc(g.sug.motivo)}</span><button class="btn peq pri" onclick="rvAplicarSug(${i})">Aplicar</button><button class="btn peq" onclick="rvIgnorar(${i})">Ignorar</button></div>` : ''}
       <div class="grupo-l2">
         <select class="pill" onchange="rvVoltar(${i},this)" aria-label="Voltar para pessoal">${opcoesCat(g.tipo, '').replace('Escolher…', 'É pessoal → categoria…')}</select>
         <button class="exp" onclick="rvFora(${i},'${g.fora === 'empresa' ? 'terceiro' : 'empresa'}')">Mudar para ${g.fora === 'empresa' ? 'de terceiro' : 'empresa'}</button>
@@ -812,7 +812,7 @@ function telaRevisao() {
           <div class="tiny">${g.itens.length > 1 ? g.itens.length + '× · ' : ''}${g.cats.length > 1 ? `<span style="color:var(--orange)">em ${g.cats.length} categorias: ${g.cats.map(c => esc(c || 'sem')).join(', ')}</span>` : esc(g.cat || 'sem categoria')}</div></div>
         <div class="dir num grupo-val" style="font-weight:600">${g.tipo === 'receita' ? '+' : ''}${moeda(g.total)}</div></div>
       ${s && (s.c || s.fora || s.propria) ? `<div class="grupo-l2"><span class="small" style="color:var(--blue)">💡 ${s.propria ? 'É sua outra conta: não é gasto nem receita' : s.fora ? (s.fora === 'empresa' ? 'É da empresa' : 'É de outra pessoa') : `Sugestão: <b>${esc(s.c)}</b>${s.d ? ` como "${esc(s.d)}"` : ''}`}</span><span class="tiny">${esc(s.motivo)}</span>
-        <button class="btn peq pri" onclick="rvAplicarSug(${i})">Aplicar</button></div>` : ''}
+        <button class="btn peq pri" onclick="rvAplicarSug(${i})">Aplicar</button><button class="btn peq" onclick="rvIgnorar(${i})">Ignorar</button></div>` : ''}
       <div class="grupo-l2">
         <select class="pill ${g.cat ? '' : 'vazio'}" onchange="rvCategoria(${i},this)" aria-label="Categoria">${opcoesCat(g.tipo, g.cats.length > 1 ? '' : g.cat).replace('Escolher…', g.cats.length > 1 ? 'Várias…' : 'Categoria…')}</select>
         <button class="exp" onclick="rvFora(${i},'empresa')">Empresa</button><button class="exp" onclick="rvFora(${i},'terceiro')">De terceiro</button>
@@ -884,6 +884,14 @@ async function rvVoltar(i, el) {
   const g = tudo(S._rvVis[i]), c = await selectCategoria(el, g.tipo); if (!c) return;
   if (g.extrato) S.ajustes.regras[g.regra] = { c, manual: true };
   if (await voltarParaPessoal(g.itens, c)) { await salvarAjustes().catch(() => {}); toast(`${g.itens.length} lançamento(s) de volta, em ${c}.`); telaRevisao(); }
+}
+// Recusa a sugestão: mantém como está, ela não volta, e (se veio do extrato) a escolha atual vira regra sua
+async function rvIgnorar(i) {
+  const g = S._rvVis[i], ajAntes = JSON.stringify(S.ajustes);
+  S.ajustes.ignorar = { ...(S.ajustes.ignorar || {}), [g.chave]: true };
+  if (g.extrato) S.ajustes.regras[g.regra] = g.fora ? { fora: g.fora, manual: true } : { ...(S.ajustes.regras[g.regra] || {}), c: g.cat, fora: undefined, propria: undefined, manual: true };
+  try { await salvarAjustes(); } catch { S.ajustes = JSON.parse(ajAntes); toast('Erro ao salvar.'); return; }
+  toast('Sugestão ignorada. Fica como está.'); telaRevisao();
 }
 async function rvRenomear(i) {
   const g = S._rvVis[i], n = titulo(espacos(prompt('Novo nome para estes lançamentos:', g.nome) || ''));
