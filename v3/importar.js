@@ -118,23 +118,24 @@ const RE_PAGAMENTO_FATURA = /pagamento (recebido|de fatura|da fatura|fatura|cart
 const RE_PARCELA = /\s*[-–]?\s*(?:parcela\s*)?(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})\s*$/i;
 function chaveDesc(s) { return chaveTexto(s).replace(RE_PARCELA, '').replace(/\d+/g, ' ').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim(); }
 const PALAVRAS_CATEGORIA = [
+  [/hostinger|hostgator|vercel|godaddy|registro ?br|\bnic\W*br\b|digitalocean|amazon web|\baws\b|contabo|hetzner|locaweb|google ads|google brasil|facebk|meta ads/, 'Negócios'],
+  [/barbearia|barber|barb\b|peaky blinders/, 'Barbearia'],
   [/uber|\b99\b|99 ?(app|pop|taxi|ride)|\bcabify\b/, 'Uber'],
-  [/ifood|\bifd\b|rappi|restaurante|lanchonete|padaria|pizza|burger|hamburg|mc ?donald|subway|\bcafe\b|acai|sorvete|supermercado|mercadinho|pronto mercado|atacad|assai|carrefour|pao de acucar|churrasc|\bbar\b|lanche|cacau show|bacio di latte|parrileiro|madero|croissant/, 'Alimentação'],
-  [/farmacia|drogaria|drogasil|pague menos|extra ?farma|\braia\b/, 'Remédio'],
-  [/netflix|spotify|youtube|google\W*one|apple ?com|icloud|openai|chatgpt|anthropic|claude|cursor|prime video|disney|\bhbo\b|deezer|canva|notion|bolt|globo|tinder|vivo (easy|lite)|produtosuol/, 'Assinaturas'],
-  [/hostinger|hostgator|vercel|godaddy|registro ?br|digitalocean|amazon web|\baws\b|contabo|hetzner|locaweb|google ads|facebk|meta ads/, 'Negócios'],
+  [/ifood|\bifd\b|rappi|restaurante|lanchonete|padaria|pizza|burger|hamburg|mc ?donald|subway|\bcafe\b|acai|sorvete|supermercado|mercadinho|pronto mercado|atacad|assai|carrefour|pao de acucar|churrasc|\bbar\b|lanche|cacau show|bacio di latte|parrileiro|madero|croissant|bacio ?di ?latte|confeitaria|brownie|choko|do coco|frios|brasa|bom vizinho|bellucci|industria de alimentos|vignoli/, 'Alimentação'],
+  [/farmacia|drogaria|drogasil|pague menos|extra ?farma|imifarma|\braia\b/, 'Remédio'],
+  [/netflix|spotify|youtube|google\W*one|apple ?com|icloud|openai|chatgpt|anthropic|claude|cursor|prime video|disney|\bhbo\b|hbo ?max|deezer|canva|notion|bolt|globo|tinder|vivo (easy|lite)|produtosuol/, 'Assinaturas'],
   [/posto|combustivel|\bshell\b|ipiranga|petrobras|estacionamento|pedagio|zona azul/, 'Transporte'],
-  [/barbearia|barber|barb\b/, 'Barbearia'],
   [/cinema|cinemark|ingresso|ticketmaster|sympla|teatro/, 'Lazer'],
   [/academia|smart ?fit|decathlon|centauro|volei|arena|beach|tennis|tenis/, 'Esportes'],
   [/clinica|laboratorio|hospital|consulta|exame|unimed|hapvida/, 'Saúde'],
-  [/aluguel|condominio|\benel\b|cagece|internet/, 'Moradia'],
+  [/aluguel|condominio|\benel\b|cagece|\binternet (fibra|residencial)|claro ?net|brisanet/, 'Moradia'],
   [/faculdade|udemy|alura|rocketseat|livraria|kiwify|hotmart|editora/, 'Estudos'],
-  [/mercado ?livre|mercado\W*mercadol|magalu|amazon|shopee|temu|shein|aliexpress|zara|renner|riachuelo|sephora|c ?& ?a\b|cea /, 'Bens Materiais'],
+  [/mercado ?livre|mercado\W*mercadol|magalu|amazon|shopee|temu|shein|aliexpress|zara|renner|riachuelo|sephora|c ?& ?a\b|cea |americanas|sestini/, 'Bens Materiais'],
 ];
 function limparDescricaoBanco(s) {
   let t = espacos(s), estorno = false, m;
   if ((m = t.match(/^Estorno\s*-\s*(?:Ajuste de\s*)?(.*)$/i))) { estorno = true; t = m[1]; }
+  if (/^Reembolso recebido/i.test(t)) estorno = true;
   if ((m = t.match(/^(?:Transfer[eê]ncia|Reembolso) (enviada|recebida|recebido)(?: pelo Pix)?\s*-\s*(.+?)(?:\s+-\s+.*)?$/i))) {
     const pessoa = m[2].replace(/\s+\d{11,14}$/, '').trim();
     return { limpa: 'Pix · ' + pessoa, pessoa, estorno };
@@ -142,7 +143,12 @@ function limparDescricaoBanco(s) {
   if ((m = t.match(/^(?:Compra no d[ée]bito|Compra no cr[ée]dito|Compra|D[ée]bito em conta|Pagamento de boleto efetuado|Pagamento efetuado)\s*-\s*(.+)$/i))) return { limpa: m[1].trim(), pessoa: '', estorno };
   return { limpa: t, pessoa: '', estorno };
 }
-function ehMeuNome(p) { const k = chaveTexto(p); return !!k && (S.ajustes.meusNomes || []).some(n => { const x = chaveTexto(n); return x.length >= 5 && k.startsWith(x); }); }
+// Compara nomes por palavras, ignorando "de/da/do/dos/das/e" e acentos: "João Pedro Leite de Siemon" casa com "JOAO PEDRO LEITE SIEMON DE LIMA"
+const palavrasNome = s => chaveTexto(s).replace(/[^a-z ]/g, ' ').split(' ').filter(w => w.length > 1 && !['de', 'da', 'do', 'dos', 'das', 'e'].includes(w));
+function ehMeuNome(p) {
+  const k = new Set(palavrasNome(p)); if (!k.size) return false;
+  return (S.ajustes.meusNomes || []).some(n => { const x = palavrasNome(n); return x.length >= 3 && x.every(w => k.has(w)); });
+}
 function indiceCategorias() {
   const exato = {}, primeira = {};
   const somarV = (o, k, c) => { (o[k] = o[k] || {})[c] = (o[k][c] || 0) + 1; };
@@ -183,11 +189,13 @@ function acharExistente(l) {
       (l.installment && t.installment === l.installment && t.source === l.fonte)))) || null;
 }
 function acharParecido(l) { return S.txns.find(t => t.type === l.tipo && t.date === l.data && Math.abs(t.value - l.valor) < .005) || null; }
+const cnpjDe = s => (String(s).match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/) || [])[0] || '';
 function casarEstornos(linhas) {
   const usadas = new Set(), ch = l => chaveDesc(l.descricaoBase);
+  const mesmo = (c, e) => ch(c) === ch(e) || (cnpjDe(e.original) && cnpjDe(e.original) === cnpjDe(c.original));
   linhas.filter(l => l.situacao === 'novo' && l.tipo === 'receita' && (l.estorno || cartaoDaFonte(l.fonte))).forEach(e => {
     const de = parseDate(e.data), igual = c => Math.abs(c.valor - e.valor) < .005;
-    const c = linhas.filter(c => c !== e && !usadas.has(c) && c.tipo === 'despesa' && (c.situacao === 'novo' || c.situacao === 'fora') && ch(c) === ch(e)
+    const c = linhas.filter(c => c !== e && !usadas.has(c) && c.tipo === 'despesa' && (c.situacao === 'novo' || c.situacao === 'fora') && mesmo(c, e)
       && c.valor >= e.valor - .005 && parseDate(c.data) <= de && de - parseDate(c.data) <= 31 * 864e5)
       .sort((a, b) => (igual(a) ? 0 : 1) - (igual(b) ? 0 : 1) || parseDate(b.data) - parseDate(a.data))[0];
     if (!c) { e.nota = e.estorno ? 'estorno sem a compra neste arquivo' : 'estorno ou crédito'; if (!e.categoria) { e.categoria = 'Outros'; e.motivo = 'estorno'; } return; }
@@ -243,11 +251,19 @@ function agrupar() {
     g.motivo = g.linhas.find(l => l.motivo)?.motivo || '';
     g.natureza = g.linhas[0].natureza;
     g.linhas.forEach(l => { if (!l.categoria && g.categoria) l.categoria = g.categoria; });
+    const sug = sugestaoPara(g.chave), suaDecisao = /você já/.test(g.motivo);
+    if (sug && !suaDecisao) {
+      if (sug.fora) mudarNatGrupo(g, sug.fora, true); else if (sug.c) mudarCatGrupo(g, sug.c, true);
+      g.motivo = 'sugestão: confira';
+    }
     const ed = imp.edicoes?.[g.chave];
     if (ed) { if (ed.categoria !== undefined) mudarCatGrupo(g, ed.categoria, true); if (ed.natureza !== undefined) mudarNatGrupo(g, ed.natureza, true); if (ed.nome) renomearGrupo(g, ed.nome, true); }
     return g;
   });
 }
+// Hash curto (FNV-1a) para casar com as sugestões sem guardar nomes no código
+function hashChave(s) { let h = 0x811c9dc5; for (const ch of s) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); }
+function sugestaoPara(chave) { return typeof SUGESTOES !== 'undefined' ? SUGESTOES[hashChave(chave)] || null : null; }
 const totalGrupo = g => r2(g.linhas.reduce((s, l) => s + l.valor, 0));
 function mudarCatGrupo(g, c, sem) { g.categoria = c; g.linhas.forEach(l => { l.categoria = c; }); g.motivo = sem ? g.motivo : ''; if (!sem) guardarEdicao(g, 'categoria', c); }
 function mudarNatGrupo(g, n, sem) { g.natureza = n; g.linhas.forEach(l => aplicarNatureza(l, n)); if (!sem) { g.motivo = ''; guardarEdicao(g, 'natureza', n); } }
