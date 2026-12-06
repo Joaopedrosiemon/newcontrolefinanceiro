@@ -1,6 +1,6 @@
 // Sugestões de classificação para grupos do extrato, pela chave do grupo codificada (sem nomes no código).
 // Valem só enquanto você não decidiu: o que você escolhe na importação vira regra e passa na frente.
-// "p": correção pedida no chat — vale por cima da sua regra antiga.
+// "p": correção pedida no chat — vale por cima da sua regra antiga. "propria": sua outra conta (não é gasto nem receita).
 const SUGESTOES = {
   "1411cze": {"c":"Imediata Planejados"},
   "1qwrqjb": {"fora":"empresa"},
@@ -8,13 +8,13 @@ const SUGESTOES = {
   "14cx5sq": {"fora":"terceiro"},
   "1gaefar": {"fora":"terceiro"},
   "13pnbzb": {"fora":"terceiro"},
-  "qqzesc": {"fora":"empresa"},
-  "il5ew": {"fora":"empresa"},
-  "cbhrim": {"fora":"empresa"},
-  "gaptv1": {"fora":"empresa"},
-  "1vkz2wj": {"fora":"empresa"},
+  "qqzesc": {"fora":"terceiro","p":1},
+  "il5ew": {"propria":1,"p":1},
+  "cbhrim": {"propria":1,"p":1},
+  "gaptv1": {"fora":"empresa","p":1},
+  "1vkz2wj": {"c":"Moradia","d":"Ar-Condicionado (Frigelar)","p":1},
   "170zoil": {"c":"Lazer","p":1},
-  "1wj7jnl": {"fora":"empresa"},
+  "1wj7jnl": {"c":"Outros","d":"José","p":1},
   "cx1ukz": {"c":"Lazer","p":1},
   "1cucvnw": {"c":"Outros"},
   "1gi5qno": {"fora":"terceiro"},

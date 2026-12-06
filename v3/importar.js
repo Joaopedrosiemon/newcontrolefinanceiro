@@ -234,8 +234,9 @@ function classificar() {
     else if (!proprio && RE_PAGAMENTO_FATURA.test(chaveTexto(desc))) { l.situacao = 'pagamento'; l.incluir = false; l.nota = cartao ? 'pagamento da fatura' : 'pagamento de fatura: as compras já contam no cartão'; }
     else if (!proprio) {
       const ch = tipo + '|' + chaveDesc(desc), sp = sugestaoPara(ch), r = sp?.p ? null : S.ajustes.regras[ch];
-      if (r && NOTA_NATUREZA[r.fora]) { aplicarNatureza(l, r.fora); l.motivo = 'você já marcou assim'; }
-      else if (!r) { const sg = sugestaoPara(ch); if (sg && NOTA_NATUREZA[sg.fora]) { aplicarNatureza(l, sg.fora); l.motivo = 'sugestão: confira'; } }
+      if (r?.propria || (!r && sp?.propria)) { l.situacao = 'propria'; l.incluir = false; l.nota = sp?.p ? 'sua outra conta (como você pediu no chat)' : 'sua outra conta'; }
+      else if (r && NOTA_NATUREZA[r.fora]) { aplicarNatureza(l, r.fora); l.motivo = 'você já marcou assim'; }
+      else if (!r && sp && NOTA_NATUREZA[sp.fora]) { aplicarNatureza(l, sp.fora); l.motivo = sp.p ? 'como você pediu no chat' : 'sugestão: confira'; }
     }
     return l;
   });
@@ -265,7 +266,9 @@ function agrupar() {
     g.linhas.forEach(l => { if (!l.categoria && g.categoria) l.categoria = g.categoria; });
     const sug = sugestaoPara(g.chave), suaDecisao = /você já/.test(g.motivo) && !sug?.p;
     if (sug && !suaDecisao) {
-      if (sug.fora) mudarNatGrupo(g, sug.fora, true); else if (sug.c) mudarCatGrupo(g, categoriaAtual(sug.c, g.tipo), true);
+      if (sug.fora) mudarNatGrupo(g, sug.fora, true);
+      else if (sug.c) { if (g.natureza) mudarNatGrupo(g, '', true); mudarCatGrupo(g, categoriaAtual(sug.c, g.tipo), true); }
+      if (sug.d) renomearGrupo(g, sug.d, true);
       g.motivo = sug.p ? 'como você pediu no chat' : 'sugestão: confira';
     }
     const ed = imp.edicoes?.[g.chave];

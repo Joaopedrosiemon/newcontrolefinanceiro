@@ -46,7 +46,7 @@ function titulo(s) {
     const l = w.toLocaleLowerCase('pt-BR');
     if (i > 0 && peq.has(l)) return l;
     if (/^[A-Z]{2,3}$/.test(w)) return w;
-    return l.split('-').map(p => p.charAt(0).toLocaleUpperCase('pt-BR') + p.slice(1)).join('-');
+    return l.split('-').map(p => p.replace(/^([^\p{L}]*)(\p{L})/u, (m, a, b) => a + b.toLocaleUpperCase('pt-BR'))).join('-');
   }).join(' ');
 }
 function capitalizar(s) { return s ? s.charAt(0).toLocaleUpperCase('pt-BR') + s.slice(1) : s; }
