@@ -146,6 +146,7 @@ function navegarPeriodo(d) {
 }
 
 function telaAnalise() {
+  if (S.ana.revisao) { telaRevisao(); return; }
   const a = S.ana, P = periodoAnalise();
   const l = noIntervalo(P.ini, P.fim), lp = noIntervalo(P.pIni, P.pFim);
   const gasto = somar(l, 'despesa'), rec = somar(l, 'receita'), gastoAnt = somar(lp, 'despesa');
@@ -199,7 +200,7 @@ function telaAnalise() {
         <b style="min-width:130px;text-align:center">${P.rot}</b><button class="btn peq" onclick="navegarPeriodo(1)" ${podeAvancar ? '' : 'disabled'} aria-label="Seguinte">›</button></div>` : `<b>${P.rot}</b>`}
       <span class="tiny">${fmtDate(P.ini).slice(0, 5)} a ${fmtDate(P.fim).slice(0, 5)}</span>
       <span style="flex:1"></span>
-      <button class="btn peq" onclick="abrirCategorias()">Categorias</button><button class="btn peq" onclick="abrirOrcamento()">Orçamento</button>
+      <button class="btn peq pri" onclick="S.ana.revisao=true;telaRevisao()">Revisar em grupos</button><button class="btn peq" onclick="abrirCategorias()">Categorias</button><button class="btn peq" onclick="abrirOrcamento()">Orçamento</button>
     </div>
     <div class="kpis">
       <div class="kpi"><div class="kpi-rot">Gastos</div><div class="kpi-val num">${moeda0(gasto)}</div>
@@ -525,33 +526,64 @@ async function tirarDoControle(id, nat) {
 }
 
 // ---------- Categorias: criar, renomear, juntar ----------
-const PROPOSTA_JUNTAR = [
-  { de: ['Uber', 'Transporte'], para: 'Transporte', marcado: true },
-  { de: ['Remédio', 'Saúde'], para: 'Saúde', marcado: true },
-  { de: ['Esportes', 'Lazer'], para: 'Lazer e Esportes', marcado: true },
-  { de: ['Barbearia', 'Bens Materiais'], para: 'Compras e Cuidados', marcado: true },
-  { de: ['Estudos', 'Negócios'], para: 'Trabalho e Estudos', marcado: true },
-  { de: ['Familia', 'Outros'], para: 'Outros', marcado: false },
-];
+// Reorganização proposta a partir do histórico (783 lançamentos antigos + extratos)
+const PLANO = {
+  juntar: [
+    { tipo: 'despesa', de: ['Uber', 'Transporte'], para: 'Transporte' },
+    { tipo: 'despesa', de: ['Remédio', 'Saúde'], para: 'Saúde' },
+    { tipo: 'despesa', de: ['Bens Materiais', 'Bens Materias', 'Barbearia'], para: 'Compras e Cuidados' },
+    { tipo: 'despesa', de: ['Estudos', 'Negócios'], para: 'Trabalho e Estudos' },
+    { tipo: 'despesa', de: ['Moradia', 'Familia'], para: 'Casa e Família' },
+    { tipo: 'despesa', de: ['Apple'], para: 'Assinaturas', nota: 'cobranças da Apple sem descrição' },
+    { tipo: 'despesa', de: ['?', 'Confirmar'], para: 'Outros', nota: 'categorias provisórias' },
+    { tipo: 'despesa', de: ['Localizando'], para: 'Ajuste', nota: 'acerto de saldo: fica fora das análises' },
+    { tipo: 'receita', de: ['Pai Pagou'], para: 'Apoio JG' },
+  ],
+  corrigir: [
+    { nome: 'Corridas de Uber lançadas em Lazer, Esportes ou Família', para: 'Transporte', teste: t => t.type === 'despesa' && /^(uber|99)( |$)/.test(chaveDesc(t.description)) && !['Transporte', 'Uber', 'Assinaturas'].includes(t.category) },
+    { nome: 'Remédios lançados em Outros', para: 'Saúde', teste: t => t.type === 'despesa' && t.category === 'Outros' && /remedio|tosse|gripe|allegra|vonau|farmacia/.test(chaveTexto(t.description)) },
+    { nome: 'Crédito de celular lançado em Outros', para: 'Assinaturas', teste: t => t.type === 'despesa' && t.category === 'Outros' && /credito.*(celular|rede movel)/.test(chaveTexto(t.description)) },
+  ],
+};
+Object.assign(ICONE_CAT, { 'Casa e Família': '🏠' });
 function usoCategorias(tipo) { const o = {}; S.txns.forEach(t => { if (t.type === tipo && t.category) o[t.category] = (o[t.category] || 0) + 1; }); return o; }
 function abrirCategorias() {
-  const cd = catsDo('despesa'), usoD = usoCategorias('despesa'), usoR = usoCategorias('receita');
-  const prop = PROPOSTA_JUNTAR.filter(p => p.de.filter(c => cd.includes(c)).length >= 2);
-  const linhaCat = (c, tipo, uso) => `<div class="linha"><div class="ico">${icone(c)}</div><div class="meio"><div class="t1">${esc(c)}</div><div class="t2">${uso[c] || 0} lançamento(s)</div></div>
+  const usoD = usoCategorias('despesa'), usoR = usoCategorias('receita'), uso = { despesa: usoD, receita: usoR };
+  const juntar = PLANO.juntar.map((p, i) => ({ ...p, i, presentes: p.de.filter(c => (uso[p.tipo][c] || 0) > 0 || catsDo(p.tipo).includes(c)) }))
+    .filter(p => p.presentes.length && !(p.presentes.length === 1 && p.presentes[0] === p.para));
+  const corrigir = PLANO.corrigir.map((c, i) => ({ ...c, i, n: S.txns.filter(c.teste).length })).filter(c => c.n);
+  const linhaCat = (c, tipo, u) => `<div class="linha"><div class="ico">${icone(c)}</div><div class="meio"><div class="t1">${esc(c)}</div><div class="t2">${u[c] || 0} lançamento(s)</div></div>
     <button class="btn peq" data-c="${esc(c)}" onclick="renomearCategoria(this.dataset.c,'${tipo}')">Renomear</button>
     <select class="pill" data-c="${esc(c)}" onchange="if(this.value)juntarUma(this.dataset.c,this.value,'${tipo}')"><option value="">Juntar com…</option>${catsDo(tipo).filter(x => x !== c).map(x => `<option>${esc(x)}</option>`).join('')}</select></div>`;
   abrirFolha('Categorias', `
-    ${prop.length ? `<div class="secao" style="margin-top:4px">Proposta: de ${cd.length} para ${cd.length - prop.filter(p => p.marcado).reduce((s, p) => s + p.de.filter(c => cd.includes(c)).length - 1, 0)} categorias de gasto</div>
-    <div class="lista">${prop.map((p, i) => `<label class="linha toque"><input type="checkbox" id="pj-${i}" ${p.marcado ? 'checked' : ''}/>
-      <div class="meio"><div class="t1">${p.de.filter(c => cd.includes(c)).map(esc).join(' + ')} → <b>${esc(p.para)}</b></div>
-      <div class="t2">${p.de.filter(c => cd.includes(c)).map(c => `${esc(c)}: ${usoD[c] || 0}`).join(' · ')}</div></div></label>`).join('')}</div>
-    <div style="margin-top:10px"><button class="btn pri" style="width:100%" onclick="aplicarProposta()">Juntar as marcadas</button></div>
-    <p class="tiny">Os lançamentos antigos, o orçamento e as regras da importação mudam junto.</p>` : ''}
-    <div class="secao">Gastos</div><div class="lista">${cd.map(c => linhaCat(c, 'despesa', usoD)).join('')}</div>
+    ${juntar.length || corrigir.length ? `<div class="secao" style="margin-top:4px">Reorganização sugerida · desmarque o que não quiser</div>
+    <div class="lista">${juntar.map(p => `<label class="linha toque"><input type="checkbox" id="pj-${p.i}" checked/>
+      <div class="meio"><div class="t1">${p.presentes.map(esc).join(' + ')} → <b>${esc(p.para)}</b></div>
+      <div class="t2">${p.presentes.map(c => `${esc(c)}: ${uso[p.tipo][c] || 0}`).join(' · ')}${p.nota ? ' · ' + esc(p.nota) : ''}${p.tipo === 'receita' ? ' · receita' : ''}</div></div></label>`).join('')}
+    ${corrigir.map(c => `<label class="linha toque"><input type="checkbox" id="pc-${c.i}" checked/>
+      <div class="meio"><div class="t1">${esc(c.nome)} → <b>${esc(c.para)}</b></div><div class="t2">${c.n} lançamento(s)</div></div></label>`).join('')}</div>
+    <div style="margin-top:10px"><button class="btn pri" style="width:100%" onclick="aplicarReorganizacao()">Aplicar as marcadas</button></div>
+    <p class="tiny">Esportes continua separado de Lazer: são 64 lançamentos no histórico. Lançamentos antigos, orçamento e regras da importação mudam junto.</p>` : ''}
+    <div class="secao">Gastos · ${catsDo('despesa').length}</div><div class="lista">${catsDo('despesa').map(c => linhaCat(c, 'despesa', usoD)).join('')}</div>
     <div style="margin-top:8px"><button class="btn peq" onclick="novaCategoria('despesa').then(n=>{if(n)abrirCategorias()})">+ Nova categoria de gasto</button></div>
-    <div class="secao">Receitas</div><div class="lista">${catsDo('receita').map(c => linhaCat(c, 'receita', usoR)).join('')}</div>
+    <div class="secao">Receitas · ${catsDo('receita').length}</div><div class="lista">${catsDo('receita').map(c => linhaCat(c, 'receita', usoR)).join('')}</div>
     <div style="margin-top:8px"><button class="btn peq" onclick="novaCategoria('receita').then(n=>{if(n)abrirCategorias()})">+ Nova categoria de receita</button></div>`);
-  abrirCategorias._prop = prop;
+}
+async function aplicarReorganizacao() {
+  const pares = { despesa: [], receita: [] };
+  PLANO.juntar.forEach((p, i) => { if ($('#pj-' + i)?.checked) p.de.forEach(c => pares[p.tipo].push([c, p.para])); });
+  const cor = PLANO.corrigir.filter((c, i) => $('#pc-' + i)?.checked);
+  if (!pares.despesa.length && !pares.receita.length && !cor.length) { toast('Marque ao menos uma.'); return; }
+  if (pares.despesa.length && !(await juntarCategorias(pares.despesa, 'despesa'))) return;
+  if (pares.receita.length && !(await juntarCategorias(pares.receita, 'receita'))) return;
+  if (cor.length) {
+    const antes = [];
+    cor.forEach(c => S.txns.filter(c.teste).forEach(t => { antes.push([t, t.category, t.legacy]); t.category = categoriaAtual(c.para, 'despesa'); promover(t); }));
+    if (antes.length) {
+      try { await salvarTxns(); } catch { antes.forEach(([t, c, l]) => { t.category = c; t.legacy = l; }); toast('Erro ao salvar as correções.'); return; }
+    }
+  }
+  fecharFolha(); desenhar(); abrirCategorias(); toast('Categorias reorganizadas.');
 }
 // Junta categorias: troca nos lançamentos (inclusive antigos), nas regras e no orçamento
 async function juntarCategorias(pares, tipo) {
@@ -567,7 +599,7 @@ async function juntarCategorias(pares, tipo) {
   catsDo(tipo).forEach(c => { const n = mapa.get(c) || c; if (!lista.includes(n)) lista.push(n); });
   nomes.forEach(n => { if (!lista.includes(n)) lista.push(n); });
   S.ajustes.categorias = { despesa: [...catsDo('despesa')], receita: [...catsDo('receita')] };
-  S.ajustes.categorias[tipo] = [...lista.filter(c => c !== 'Outros'), ...(lista.includes('Outros') ? ['Outros'] : [])];
+  S.ajustes.categorias[tipo] = [...lista.filter(c => c !== 'Outros' && c !== 'Ajuste'), ...(lista.includes('Outros') ? ['Outros'] : [])];
   let orcMudou = false;
   if (tipo === 'despesa' && S.orc.limites) {
     const l = { ...S.orc.limites };
@@ -582,12 +614,6 @@ async function juntarCategorias(pares, tipo) {
   toast(`${txAntes.length} lançamento(s) atualizados.`);
   return true;
 }
-async function aplicarProposta() {
-  const cd = catsDo('despesa'), pares = [];
-  abrirCategorias._prop.forEach((p, i) => { if ($('#pj-' + i)?.checked) p.de.filter(c => cd.includes(c)).forEach(c => pares.push([c, p.para])); });
-  if (!pares.length) { toast('Marque ao menos uma.'); return; }
-  if (await juntarCategorias(pares, 'despesa')) { fecharFolha(); desenhar(); abrirCategorias(); }
-}
 async function juntarUma(de, para, tipo) {
   if (!confirm(`Juntar "${de}" em "${para}"? Todos os lançamentos de ${de} passam para ${para}.`)) { abrirCategorias(); return; }
   if (await juntarCategorias([[de, para]], tipo)) { desenhar(); abrirCategorias(); }
@@ -596,4 +622,148 @@ async function renomearCategoria(de, tipo) {
   const n = titulo(espacos(prompt(`Novo nome para "${de}":`, de) || ''));
   if (!n || n === de) return;
   if (await juntarCategorias([[de, n]], tipo)) { desenhar(); abrirCategorias(); }
+}
+
+// ---------- Revisão agrupada do que já está lançado ----------
+const RV = { filtro: 'sugestao', ordem: 'valor', busca: '', cat: '', aberto: '' };
+function sugestaoExistente(g) {
+  const atual = g.cat;
+  const r = g.extrato ? S.ajustes.regras[g.regra] : null;
+  if (r?.fora) return { fora: r.fora, motivo: 'você marcou como não pessoal' };
+  const sug = g.extrato ? sugestaoPara(g.regra) : null;
+  if (sug?.fora) return { fora: sug.fora, motivo: 'sugestão' };
+  const cands = [];
+  if (r?.c) cands.push([categoriaAtual(r.c, g.tipo), 'sua regra da importação']);
+  if (sug?.c) cands.push([categoriaAtual(sug.c, g.tipo), 'sugestão']);
+  const nd = chaveTexto(g.nome);
+  if (g.extrato || ['', 'Outros', 'Lazer'].includes(atual)) for (const [re, c] of PALAVRAS_CATEGORIA) if (re.test(nd)) { cands.push([categoriaAtual(c, g.tipo), 'pelo nome']); break; }
+  const ok = cands.find(([c]) => c && catsDo(g.tipo).includes(c));
+  if (ok && (ok[0] !== atual || g.cats.length > 1)) return { c: ok[0], motivo: ok[1] };
+  if (g.cats.length > 1) return { c: g.cats[0], motivo: 'a mais usada neste grupo' };
+  if (!atual || !catsDo(g.tipo).includes(atual) && atual !== 'Ajuste') return { c: '', motivo: atual ? `"${atual}" não está mais na lista` : 'sem categoria' };
+  return null;
+}
+function gruposExistentes() {
+  const P = periodoAnalise(), mapa = new Map();
+  S.txns.filter(t => { const d = inicioDia(parseDate(t.date)); return d >= P.ini && d <= P.fim && t.category !== 'Ajuste'; }).forEach(t => {
+    // Do extrato: agrupa pelo nome. Digitado à mão: pelo nome e pela categoria (a descrição costuma ser o motivo, ex.: Uber "Encontro")
+    const extrato = !!t.ext_id, regra = t.type + '|' + chaveDesc(t.description);
+    const k = extrato ? 'x|' + regra : 'm|' + regra + '|' + (t.category || '');
+    if (!mapa.has(k)) mapa.set(k, { chave: k, regra, extrato, tipo: t.type, itens: [] });
+    mapa.get(k).itens.push(t);
+  });
+  return [...mapa.values()].map(g => {
+    const cont = {}; g.itens.forEach(t => { const c = t.category || ''; cont[c] = (cont[c] || 0) + 1; });
+    g.cats = Object.entries(cont).sort((a, b) => b[1] - a[1]).map(([c]) => c);
+    g.cat = g.cats[0];
+    const nomes = {}; g.itens.forEach(t => { nomes[t.description] = (nomes[t.description] || 0) + 1; });
+    g.nome = Object.entries(nomes).sort((a, b) => b[1] - a[1])[0][0] || '(sem descrição)';
+    g.total = r2(g.itens.reduce((s, t) => s + t.value, 0));
+    g.ultima = Math.max(...g.itens.map(t => parseDate(t.date).getTime()));
+    g.sug = sugestaoExistente(g);
+    return g;
+  });
+}
+function telaRevisao() {
+  const P = periodoAnalise(), todos = gruposExistentes();
+  const FILTROS = {
+    sugestao: ['Com sugestão', g => !!g.sug], semcat: ['Sem categoria', g => !g.cat], varias: ['Categorias misturadas', g => g.cats.length > 1],
+    todos: ['Todos', () => true], gastos: ['Gastos', g => g.tipo === 'despesa'], receitas: ['Receitas', g => g.tipo === 'receita'],
+  };
+  const ORDENS = { valor: ['Maior valor', (a, b) => b.total - a.total], qtd: ['Mais lançamentos', (a, b) => b.itens.length - a.itens.length], recente: ['Mais recente', (a, b) => b.ultima - a.ultima],
+    nome: ['Nome (A–Z)', (a, b) => a.nome.localeCompare(b.nome, 'pt-BR')], categoria: ['Categoria', (a, b) => (a.cat || '~').localeCompare(b.cat || '~', 'pt-BR') || b.total - a.total] };
+  if (!FILTROS[RV.filtro]) RV.filtro = 'todos';
+  const busca = chaveTexto(RV.busca);
+  const vis = todos.filter(FILTROS[RV.filtro][1]).filter(g => !RV.cat || g.cats.includes(RV.cat))
+    .filter(g => !busca || chaveTexto(g.nome).includes(busca) || g.itens.some(t => chaveTexto(t.description).includes(busca))).sort(ORDENS[RV.ordem][1]);
+  S._rvVis = vis;
+  const catsUsadas = [...new Set(todos.flatMap(g => g.cats).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const comSug = vis.filter(g => g.sug && (g.sug.c || g.sug.fora)).length;
+  const linha = (g, i) => {
+    const s = g.sug, aberto = RV.aberto === g.chave;
+    return `<div class="grupo">
+      <div class="grupo-l1"><div class="ico">${g.cat ? icone(g.cat) : '🏷️'}</div>
+        <div class="meio"><div class="grupo-nome">${esc(g.nome)}</div>
+          <div class="tiny">${g.itens.length > 1 ? g.itens.length + '× · ' : ''}${g.cats.length > 1 ? `<span style="color:var(--orange)">em ${g.cats.length} categorias: ${g.cats.map(c => esc(c || 'sem')).join(', ')}</span>` : esc(g.cat || 'sem categoria')}</div></div>
+        <div class="dir num grupo-val" style="font-weight:600">${g.tipo === 'receita' ? '+' : ''}${moeda(g.total)}</div></div>
+      ${s && (s.c || s.fora) ? `<div class="grupo-l2"><span class="small" style="color:var(--blue)">💡 ${s.fora ? (s.fora === 'empresa' ? 'É da empresa' : 'É de outra pessoa') : `Sugestão: <b>${esc(s.c)}</b>`}</span><span class="tiny">${esc(s.motivo)}</span>
+        <button class="btn peq pri" onclick="rvAplicarSug(${i})">Aplicar</button></div>` : ''}
+      <div class="grupo-l2">
+        <select class="pill ${g.cat ? '' : 'vazio'}" onchange="rvCategoria(${i},this)" aria-label="Categoria">${opcoesCat(g.tipo, g.cats.length > 1 ? '' : g.cat).replace('Escolher…', g.cats.length > 1 ? 'Várias…' : 'Categoria…')}</select>
+        <button class="exp" onclick="rvFora(${i},'empresa')">Empresa</button><button class="exp" onclick="rvFora(${i},'terceiro')">De terceiro</button>
+        <button class="exp" onclick="RV.aberto=RV.aberto===S._rvVis[${i}].chave?'':S._rvVis[${i}].chave;telaRevisao()">${aberto ? 'Fechar' : 'Ver ' + g.itens.length}</button>
+        <button class="exp" onclick="rvRenomear(${i})">Renomear</button></div>
+      ${aberto ? `<div class="grupo-linhas">${g.itens.sort((a, b) => parseDate(b.date) - parseDate(a.date)).map(t => `<div class="linha toque" onclick="abrirEdicao('${esc(t.id)}')">
+        <div class="meio"><div class="t1">${t.date.slice(0, 5)} · ${esc(t.description)}</div><div class="motivo">${esc(t.category || 'sem categoria')}${t.source ? ' · ' + esc(t.source) : ''}</div></div>
+        <div class="dir num">${moeda(t.value)}</div></div>`).join('')}</div>` : ''}
+    </div>`;
+  };
+  $('#app').innerHTML = `
+    <div style="display:flex;align-items:center;gap:8px;margin-top:12px"><button class="link-btn" onclick="S.ana.revisao=false;telaAnalise()">‹ Análise</button></div>
+    <h1 class="titulo-tela" style="margin-top:0">Revisar</h1>
+    <p class="sub-tela">${P.rot} · ${fmtDate(P.ini).slice(0, 5)} a ${fmtDate(P.fim).slice(0, 5)} · lançamentos iguais ficam juntos. O que você muda aqui vale também para os próximos extratos.</p>
+    <div class="card" style="padding:12px;margin-bottom:10px;display:grid;gap:10px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <div class="seg mini">${[['mes', 'Mês'], ['30', '30 dias'], ['ano', 'Ano']].map(([k, r]) => `<button class="${S.ana.modo === k ? 'ativo' : ''}" onclick="S.ana.modo='${k}';telaRevisao()">${r}</button>`).join('')}</div>
+        ${S.ana.modo !== '30' ? `<button class="btn peq" onclick="navegarPeriodo(-1)">‹</button><button class="btn peq" onclick="navegarPeriodo(1)">›</button>` : ''}
+        <div class="busca" style="flex:1;min-width:180px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="inp" id="rv-busca" placeholder="Buscar" value="${esc(RV.busca)}"/></div>
+        <select class="pill" onchange="RV.cat=this.value;telaRevisao()"><option value="">Todas as categorias</option>${catsUsadas.map(c => `<option ${c === RV.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+        <select class="pill" onchange="RV.ordem=this.value;telaRevisao()">${Object.entries(ORDENS).map(([k, [r]]) => `<option value="${k}" ${k === RV.ordem ? 'selected' : ''}>${r}</option>`).join('')}</select>
+      </div>
+      <div class="chips">${Object.entries(FILTROS).map(([k, [r, f]]) => `<button class="chip ${RV.filtro === k ? 'ativo' : ''}" onclick="RV.filtro='${k}';telaRevisao()">${r} <span style="opacity:.6">${todos.filter(f).length}</span></button>`).join('')}</div>
+      ${vis.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center" class="small"><span class="muted">Nos ${vis.length} da lista:</span>
+        ${comSug ? `<button class="btn peq pri" onclick="rvAplicarTodas()">💡 Aplicar ${comSug} sugestões</button>` : ''}
+        <select class="pill" onchange="if(this.value)rvLoteCat(this.value)"><option value="">Mesma categoria…</option>${catsDo('despesa').map(c => `<option>${esc(c)}</option>`).join('')}</select></div>` : ''}
+    </div>
+    <div class="lista">${vis.map(linha).join('') || `<div class="linha muted">${RV.filtro === 'sugestao' ? 'Nenhuma sugestão pendente neste período 🎉' : 'Nada neste filtro.'}</div>`}</div>`;
+  const ib = $('#rv-busca');
+  ib.oninput = () => { clearTimeout(ib._t); ib._t = setTimeout(() => { RV.busca = ib.value; telaRevisao(); const n = $('#rv-busca'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
+}
+// Muda categoria (ou tira do controle) de grupos inteiros e grava a regra para os próximos extratos
+async function rvMudar(grupos, fn, regraDe) {
+  const antes = [], ajAntes = JSON.stringify(S.ajustes);
+  grupos.forEach(g => g.itens.forEach(t => { antes.push([t, { ...t }]); fn(t, g); promover(t); }));
+  grupos.forEach(g => { const r = g.extrato && regraDe(g); if (r) S.ajustes.regras[g.regra] = { ...(S.ajustes.regras[g.regra] || {}), ...r }; });
+  try { await salvarTxns(); await salvarAjustes(); }
+  catch { antes.forEach(([t, a]) => { Object.keys(t).forEach(k => delete t[k]); Object.assign(t, a); }); S.ajustes = JSON.parse(ajAntes); toast('Erro ao salvar. Nada mudou.'); return false; }
+  return true;
+}
+async function rvCategoria(i, el) {
+  const g = S._rvVis[i], c = await selectCategoria(el, g.tipo); if (!c) return;
+  if (await rvMudar([g], t => { t.category = c; }, () => ({ c, fora: undefined }))) { toast(`${g.itens.length} lançamento(s) em ${c}.`); telaRevisao(); }
+}
+async function rvLoteCat(c) {
+  const gs = S._rvVis.filter(g => g.tipo === 'despesa' || catsDo(g.tipo).includes(c));
+  if (!confirm(`Colocar ${gs.reduce((s, g) => s + g.itens.length, 0)} lançamento(s) de ${gs.length} grupo(s) em "${c}"?`)) { telaRevisao(); return; }
+  if (await rvMudar(gs, t => { t.category = catsDo(t.type).includes(c) ? c : 'Outros'; }, g => ({ c: catsDo(g.tipo).includes(c) ? c : 'Outros' }))) telaRevisao();
+}
+async function rvFora(i, nat) {
+  const g = S._rvVis[i];
+  if (!confirm(`Tirar "${g.nome}" (${g.itens.length} lançamento(s), ${moeda(g.total)}) do controle pessoal? Os próximos extratos já vêm separados.`)) return;
+  if (g.extrato) S.ajustes.regras[g.regra] = { fora: nat };
+  if (await removerTxns(g.itens)) { await salvarAjustes().catch(() => {}); toast('Fora do controle pessoal.'); telaRevisao(); }
+}
+async function rvRenomear(i) {
+  const g = S._rvVis[i], n = titulo(espacos(prompt('Novo nome para estes lançamentos:', g.nome) || ''));
+  if (!n || n === g.nome) return;
+  if (await rvMudar([g], t => { t.description = n; }, gg => S.ajustes.regras[gg.regra]?.c ? { d: n } : null)) telaRevisao();
+}
+async function rvAplicarSug(i) {
+  const g = S._rvVis[i], s = g.sug; if (!s) return;
+  if (s.fora) return rvFora(i, s.fora);
+  if (!s.c) { toast('Escolha a categoria na lista.'); return; }
+  if (await rvMudar([g], t => { t.category = s.c; }, () => ({ c: s.c }))) telaRevisao();
+}
+async function rvAplicarTodas() {
+  const cat = S._rvVis.filter(g => g.sug?.c), fora = S._rvVis.filter(g => g.sug?.fora);
+  const n = cat.reduce((s, g) => s + g.itens.length, 0) + fora.reduce((s, g) => s + g.itens.length, 0);
+  if (!confirm(`Aplicar ${cat.length + fora.length} sugestão(ões), ${n} lançamento(s)?${fora.length ? ` ${fora.length} grupo(s) saem do controle pessoal.` : ''}`)) return;
+  if (cat.length && !(await rvMudar(cat, (t, g) => { t.category = g.sug.c; }, g => ({ c: g.sug.c })))) return;
+  if (fora.length) {
+    fora.forEach(g => { if (g.extrato) S.ajustes.regras[g.regra] = { fora: g.sug.fora }; });
+    if (!(await removerTxns(fora.flatMap(g => g.itens)))) return;
+    await salvarAjustes().catch(() => {});
+  }
+  toast('Sugestões aplicadas.'); telaRevisao();
 }

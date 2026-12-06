@@ -234,6 +234,7 @@ const ICONES_TAB = {
 };
 const TABS = [['inicio', 'Início'], ['importar', 'Importar'], ['analise', 'Análise'], ['cartoes', 'Cartões']];
 function irPara(tab) {
+  if (tab !== S.tab) S.ana.revisao = false;
   S.tab = tab;
   try { localStorage.setItem('cf3_tab', tab); } catch {}
   desenhar();
