@@ -271,7 +271,25 @@ function renomearGrupo(g, nome, sem) { g.nome = nome; g.nomeEditado = true; g.li
 function guardarEdicao(g, campo, v) { const e = S.imp.edicoes = S.imp.edicoes || {}; (e[g.chave] = e[g.chave] || {})[campo] = v; }
 
 // ---------- Tela ----------
+// A importação em andamento fica guardada neste navegador: recarregar a página não perde o arquivo nem suas escolhas
+const CHAVE_IMP = 'cf3_importacao';
+function guardarImp() {
+  try {
+    if (!S.imp || S.imp.feito) { localStorage.removeItem(CHAVE_IMP); return; }
+    const { arquivo, brutos, meta, fonte, certeza, fatura, edicoes } = S.imp;
+    localStorage.setItem(CHAVE_IMP, JSON.stringify({ arquivo, brutos, meta, fonte, certeza, fatura, edicoes }));
+  } catch {}
+}
+function retomarImp() {
+  try {
+    const d = JSON.parse(localStorage.getItem(CHAVE_IMP) || 'null');
+    if (!d || !d.brutos?.length) return;
+    S.imp = { ...d, edicoes: d.edicoes || {} };
+    classificar();
+  } catch { S.imp = null; }
+}
 function telaImportar() {
+  guardarImp();
   const imp = S.imp;
   if (!imp) {
     const ult = Object.entries(S.ajustes.ultimaImportacao || {}).sort((a, b) => parseDate(b[1].ate) - parseDate(a[1].ate));
@@ -470,7 +488,7 @@ function telaImportado() {
   try { const t = localStorage.getItem('cf3_tab'); if (TABS.some(([k]) => k === t)) S.tab = t; } catch {}
   if (DEMO) {
     S.user = { uid: 'demo', displayName: 'Demonstração' };
-    carregar().then(desenhar);
+    carregar().then(() => { retomarImp(); desenhar(); });
     desenhar();
     return;
   }
@@ -479,6 +497,7 @@ function telaImportado() {
     S.user = u; S.carregado = false; desenhar();
     if (!u) return;
     try { await carregar(); } catch (e) { toast('Erro ao carregar seus dados.'); console.error(e); return; }
+    retomarImp();
     desenhar();
   });
 })();
