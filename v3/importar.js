@@ -191,7 +191,7 @@ function aplicarNatureza(l, nat) {
   else if (l.situacao === 'fora') { l.situacao = 'novo'; l.incluir = true; }
 }
 function acharExistente(l) {
-  return S.txns.find(t => (l.idExterno && t.ext_id === l.idExterno) ||
+  return [...S.txns, ...S.fora].find(t => (l.idExterno && t.ext_id === l.idExterno) ||
     (t.type === l.tipo && Math.abs(t.value - l.valor) < .005 && ((t.date === l.data && (chaveTexto(t.description) === chaveTexto(l.descricao) || (t.source && t.source === l.fonte))) ||
       (l.installment && t.installment === l.installment && t.source === l.fonte)))) || null;
 }
@@ -207,7 +207,7 @@ function casarEstornos(linhas) {
       .sort((a, b) => (igual(a) ? 0 : 1) - (igual(b) ? 0 : 1) || parseDate(b.data) - parseDate(a.data))[0];
     if (!c) { e.nota = e.estorno ? 'estorno sem a compra neste arquivo' : 'estorno ou crédito'; if (!e.categoria) { e.categoria = 'Outros'; e.motivo = 'estorno'; } return; }
     usadas.add(c);
-    if (c.situacao === 'fora') { aplicarNatureza(e, c.natureza); e.nota = 'estorno de compra que não é pessoal'; return; }
+    if (c.situacao === 'fora') { e.situacao = 'estornada'; e.incluir = false; e.nota = 'estorno de compra que não é pessoal'; return; }
     e.situacao = 'estornada'; e.incluir = false;
     if (igual(c)) { c.situacao = 'estornada'; c.incluir = false; c.nota = `devolvida em ${e.data.slice(0, 5)}`; e.nota = `devolve a compra de ${c.data.slice(0, 5)}`; }
     else { c.valorCheio = c.valor; c.valor = r2(c.valor - e.valor); c.nota = `já com o estorno de ${moeda(e.valor)}`; e.nota = `abatido da compra de ${c.data.slice(0, 5)}`; }
@@ -232,14 +232,19 @@ function classificar() {
     else { const s = sugerirCategoria(desc, tipo, ind); l.categoria = s.categoria; l.motivo = s.motivo; if (s.descricao) l.descricao = s.descricao; }
     if (limpo.pessoa && ehMeuNome(limpo.pessoa)) { l.situacao = 'propria'; l.incluir = false; l.nota = 'entre suas contas'; }
     else if (!proprio && RE_PAGAMENTO_FATURA.test(chaveTexto(desc))) { l.situacao = 'pagamento'; l.incluir = false; l.nota = cartao ? 'pagamento da fatura' : 'pagamento de fatura: as compras já contam no cartão'; }
-    else if (!proprio) { const r = S.ajustes.regras[tipo + '|' + chaveDesc(desc)]; if (r && NOTA_NATUREZA[r.fora]) { aplicarNatureza(l, r.fora); l.motivo = 'você já marcou assim'; } }
+    else if (!proprio) {
+      const ch = tipo + '|' + chaveDesc(desc), r = S.ajustes.regras[ch];
+      if (r && NOTA_NATUREZA[r.fora]) { aplicarNatureza(l, r.fora); l.motivo = 'você já marcou assim'; }
+      else if (!r) { const sg = sugestaoPara(ch); if (sg && NOTA_NATUREZA[sg.fora]) { aplicarNatureza(l, sg.fora); l.motivo = 'sugestão: confira'; } }
+    }
     return l;
   });
   if (!proprio) casarEstornos(imp.linhas);
   imp.linhas.forEach(l => {
-    if (l.situacao !== 'novo') return;
+    if (l.situacao !== 'novo' && l.situacao !== 'fora') return;
     const ex = acharExistente(l);
-    if (ex) { l.situacao = 'existe'; l.incluir = false; l.nota = `já lançado: ${ex.description}`; return; }
+    if (ex) { l.situacao = 'existe'; l.incluir = false; l.natureza = ''; l.nota = ex.natureza ? `já separado (${ex.natureza === 'empresa' ? 'empresa' : 'de terceiro'})` : `já lançado: ${ex.description}`; return; }
+    if (l.situacao === 'fora') return;
     const pa = acharParecido(l);
     if (pa) { l.situacao = 'talvez'; l.incluir = false; l.nota = `mesmo dia e valor de "${pa.description}"`; }
   });
@@ -515,9 +520,15 @@ async function confirmarImportacao() {
     if (ex) ex.value = s.valor; else S.saldos.push({ id: `saldo_${agora}`, date: s.data, value: s.valor, note: 'do extrato', conta: imp.fonte, origem: 'extrato' });
     saldoNovo = true;
   }
-  const antes = S.txns.length; S.txns.push(...novos);
-  try { await salvarTxns(); await salvarAjustes(); if (saldoNovo) await salvarSaldos(); }
-  catch (e) { S.txns.splice(antes); S.ajustes = JSON.parse(ajAntes); S.saldos = JSON.parse(salAntes); toast('Erro ao salvar. Nada foi gravado; tente de novo.'); return; }
+  const foraNovos = imp.linhas.filter(l => l.situacao === 'fora').map((l, i) => {
+    const t = { id: `txn_fora_${agora}_${i}`, date: l.data, description: titulo(l.descricao), category: '', value: l.valor, source: l.fonte, type: l.tipo,
+      status: 'efetivado', purchase_id: null, installment: l.installment || null, legacy: false, natureza: l.natureza };
+    if (l.idExterno) t.ext_id = l.idExterno;
+    return t;
+  });
+  const antes = S.txns.length, foraAntes = S.fora.length; S.txns.push(...novos); S.fora.push(...foraNovos);
+  try { await salvarTxns(); if (foraNovos.length) await salvarFora(); await salvarAjustes(); if (saldoNovo) await salvarSaldos(); }
+  catch (e) { S.txns.splice(antes); S.fora.splice(foraAntes); S.ajustes = JSON.parse(ajAntes); S.saldos = JSON.parse(salAntes); toast('Erro ao salvar. Nada foi gravado; tente de novo.'); return; }
   imp.feito = { n: novos.length, fora: imp.linhas.filter(l => l.situacao === 'fora').length, saldo: saldoNovo ? imp.meta.saldo : null,
     gasto: r2(novos.filter(t => t.type === 'despesa').reduce((s, t) => s + t.value, 0)), rec: r2(novos.filter(t => t.type === 'receita').reduce((s, t) => s + t.value, 0)) };
   telaImportar();

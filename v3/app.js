@@ -79,7 +79,7 @@ const CARTOES_PADRAO = [
 const DEMO = new URLSearchParams(location.search).has('demo');
 const S = {
   user: null, carregado: false, tab: 'inicio',
-  txns: [], compras: [], saldos: [],
+  txns: [], compras: [], saldos: [], fora: [],
   ajustes: { cartoes: null, faturasPagas: {}, legadoExcluido: [], regras: {}, meusNomes: [] },
   orc: { limites: null, receitas: [] },
   ana: { modo: 'mes', mes: chaveHoje(), ano: new Date().getFullYear(), filtro: 'todos', cat: '', busca: '', limite: 60, catAberta: '' },
@@ -109,6 +109,8 @@ const salvarAjustes = () => gravar('settings', S.ajustes);
 const salvarSaldos = () => gravar('saldos', { items: S.saldos });
 const salvarOrc = () => gravar('orcamento', { limites: S.orc.limites || limitesPadrao(), receitas: S.orc.receitas || [] });
 const salvarCompras = () => gravar('purchases', { items: S.compras });
+// O que não é pessoal (empresa ou de outra pessoa) fica guardado à parte: fora das contas, mas dá para revisar e trazer de volta
+const salvarFora = () => gravar('fora', { items: S.fora });
 
 function entrar() {
   const p = new firebase.auth.GoogleAuthProvider();
@@ -117,7 +119,7 @@ function entrar() {
 function sair() { if (auth) auth.signOut(); }
 
 async function carregar() {
-  const [tx, aj, orc, sal, comp] = await Promise.all([ler('transactions'), ler('settings'), ler('orcamento'), ler('saldos'), ler('purchases')]);
+  const [tx, aj, orc, sal, comp, fora] = await Promise.all([ler('transactions'), ler('settings'), ler('orcamento'), ler('saldos'), ler('purchases'), ler('fora')]);
   S.ajustes = { ...S.ajustes, ...(aj || {}) };
   if (!Array.isArray(S.ajustes.cartoes)) S.ajustes.cartoes = CARTOES_PADRAO.map(c => ({ ...c }));
   ['faturasPagas', 'regras', 'arquivos', 'ultimaImportacao'].forEach(k => { S.ajustes[k] = S.ajustes[k] || {}; });
@@ -133,6 +135,7 @@ async function carregar() {
   S.orc = { limites: orc?.limites || null, receitas: orc?.receitas || [] };
   S.saldos = sal?.items || [];
   S.compras = comp?.items || [];
+  S.fora = fora?.items || [];
   S.carregado = true;
 }
 

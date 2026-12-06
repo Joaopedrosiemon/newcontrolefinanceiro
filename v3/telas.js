@@ -510,6 +510,22 @@ async function removerTxns(lista) {
   try { await salvarTxns(); if (leg.length) await salvarAjustes(); return true; }
   catch { S.txns = antes; S.ajustes.legadoExcluido = exclAntes; toast('Erro ao salvar.'); return false; }
 }
+async function moverParaFora(lista, nat) {
+  const sai = new Set(lista), antes = S.txns, foraAntes = S.fora, exclAntes = [...S.ajustes.legadoExcluido];
+  S.txns = S.txns.filter(t => !sai.has(t));
+  S.fora = [...S.fora, ...lista.map(t => ({ ...t, legacy: false, natureza: nat }))];
+  const leg = lista.filter(t => String(t.id).startsWith('legacy_')).map(t => t.id);
+  if (leg.length) S.ajustes.legadoExcluido = [...new Set([...S.ajustes.legadoExcluido, ...leg])];
+  try { await salvarFora(); await salvarTxns(); await salvarAjustes(); return true; }
+  catch { S.txns = antes; S.fora = foraAntes; S.ajustes.legadoExcluido = exclAntes; toast('Erro ao salvar. Nada mudou.'); return false; }
+}
+async function voltarParaPessoal(lista, cat) {
+  const sai = new Set(lista), antes = S.txns, foraAntes = S.fora;
+  S.fora = S.fora.filter(t => !sai.has(t));
+  S.txns = [...S.txns, ...lista.map(t => { const n = { ...t, category: catsDo(t.type).includes(cat) ? cat : 'Outros' }; delete n.natureza; return n; })];
+  try { await salvarTxns(); await salvarFora(); return true; }
+  catch { S.txns = antes; S.fora = foraAntes; toast('Erro ao salvar. Nada mudou.'); return false; }
+}
 async function excluirTxn(id) {
   const t = S.txns.find(x => x.id === id); if (!t || !confirm(`Excluir "${t.description}"?`)) return;
   if (await removerTxns([t])) { fecharFolha(); desenhar(); toast('Excluído.'); }
@@ -522,7 +538,7 @@ async function tirarDoControle(id, nat) {
   if (!confirm(msg)) return;
   if (k) S.ajustes.regras[t.type + '|' + k] = { fora: nat };
   const lista = iguais.length > 1 ? iguais : [t];
-  if (await removerTxns(lista)) { await salvarAjustes().catch(() => {}); fecharFolha(); desenhar(); toast(`${lista.length} lançamento(s) fora do controle.`); }
+  if (await moverParaFora(lista, nat)) { fecharFolha(); desenhar(); toast(`${lista.length} lançamento(s) fora do controle. Dá para trazer de volta em Revisar → Não é pessoal.`); }
 }
 
 // ---------- Categorias: criar, renomear, juntar ----------
@@ -652,6 +668,11 @@ function gruposExistentes() {
     if (!mapa.has(k)) mapa.set(k, { chave: k, regra, extrato, tipo: t.type, itens: [] });
     mapa.get(k).itens.push(t);
   });
+  S.fora.filter(t => { const d = inicioDia(parseDate(t.date)); return d >= P.ini && d <= P.fim; }).forEach(t => {
+    const regra = t.type + '|' + chaveDesc(t.description), k = 'f|' + regra;
+    if (!mapa.has(k)) mapa.set(k, { chave: k, regra, extrato: !!t.ext_id, fora: t.natureza || 'empresa', tipo: t.type, itens: [] });
+    mapa.get(k).itens.push(t);
+  });
   return [...mapa.values()].map(g => {
     const cont = {}; g.itens.forEach(t => { const c = t.category || ''; cont[c] = (cont[c] || 0) + 1; });
     g.cats = Object.entries(cont).sort((a, b) => b[1] - a[1]).map(([c]) => c);
@@ -660,15 +681,16 @@ function gruposExistentes() {
     g.nome = Object.entries(nomes).sort((a, b) => b[1] - a[1])[0][0] || '(sem descrição)';
     g.total = r2(g.itens.reduce((s, t) => s + t.value, 0));
     g.ultima = Math.max(...g.itens.map(t => parseDate(t.date).getTime()));
-    g.sug = sugestaoExistente(g);
+    g.sug = g.fora ? null : sugestaoExistente(g);
     return g;
   });
 }
 function telaRevisao() {
   const P = periodoAnalise(), todos = gruposExistentes();
   const FILTROS = {
-    sugestao: ['Com sugestão', g => !!g.sug], semcat: ['Sem categoria', g => !g.cat], varias: ['Categorias misturadas', g => g.cats.length > 1],
-    todos: ['Todos', () => true], gastos: ['Gastos', g => g.tipo === 'despesa'], receitas: ['Receitas', g => g.tipo === 'receita'],
+    sugestao: ['Com sugestão', g => !!g.sug], semcat: ['Sem categoria', g => !g.fora && !g.cat], varias: ['Categorias misturadas', g => !g.fora && g.cats.length > 1],
+    todos: ['Todos', () => true], gastos: ['Gastos', g => !g.fora && g.tipo === 'despesa'], receitas: ['Receitas', g => !g.fora && g.tipo === 'receita'],
+    fora: ['Não é pessoal', g => !!g.fora],
   };
   const ORDENS = { valor: ['Maior valor', (a, b) => b.total - a.total], qtd: ['Mais lançamentos', (a, b) => b.itens.length - a.itens.length], recente: ['Mais recente', (a, b) => b.ultima - a.ultima],
     nome: ['Nome (A–Z)', (a, b) => a.nome.localeCompare(b.nome, 'pt-BR')], categoria: ['Categoria', (a, b) => (a.cat || '~').localeCompare(b.cat || '~', 'pt-BR') || b.total - a.total] };
@@ -681,6 +703,16 @@ function telaRevisao() {
   const comSug = vis.filter(g => g.sug && (g.sug.c || g.sug.fora)).length;
   const linha = (g, i) => {
     const s = g.sug, aberto = RV.aberto === g.chave;
+    if (g.fora) return `<div class="grupo fora">
+      <div class="grupo-l1"><div class="ico">${g.fora === 'empresa' ? '💼' : '🔁'}</div>
+        <div class="meio"><div class="grupo-nome">${esc(g.nome)}</div><div class="tiny">${g.itens.length > 1 ? g.itens.length + '× · ' : ''}fora do controle: ${g.fora === 'empresa' ? 'da empresa' : 'de outra pessoa'}</div></div>
+        <div class="dir num grupo-val" style="font-weight:600">${g.tipo === 'receita' ? '+' : ''}${moeda(g.total)}</div></div>
+      <div class="grupo-l2">
+        <select class="pill" onchange="rvVoltar(${i},this)" aria-label="Voltar para pessoal">${opcoesCat(g.tipo, '').replace('Escolher…', 'É pessoal → categoria…')}</select>
+        <button class="exp" onclick="rvFora(${i},'${g.fora === 'empresa' ? 'terceiro' : 'empresa'}')">Mudar para ${g.fora === 'empresa' ? 'de terceiro' : 'empresa'}</button>
+        <button class="exp" onclick="RV.aberto=RV.aberto===S._rvVis[${i}].chave?'':S._rvVis[${i}].chave;telaRevisao()">${aberto ? 'Fechar' : 'Ver ' + g.itens.length}</button></div>
+      ${aberto ? `<div class="grupo-linhas">${g.itens.sort((a, b) => parseDate(b.date) - parseDate(a.date)).map(t => `<div class="linha"><div class="meio"><div class="t1">${t.date.slice(0, 5)} · ${esc(t.description)}</div><div class="motivo">${esc(t.source || '')}</div></div><div class="dir num">${moeda(t.value)}</div></div>`).join('')}</div>` : ''}
+    </div>`;
     return `<div class="grupo">
       <div class="grupo-l1"><div class="ico">${g.cat ? icone(g.cat) : '🏷️'}</div>
         <div class="meio"><div class="grupo-nome">${esc(g.nome)}</div>
@@ -712,7 +744,7 @@ function telaRevisao() {
         <select class="pill" onchange="RV.ordem=this.value;telaRevisao()">${Object.entries(ORDENS).map(([k, [r]]) => `<option value="${k}" ${k === RV.ordem ? 'selected' : ''}>${r}</option>`).join('')}</select>
       </div>
       <div class="chips">${Object.entries(FILTROS).map(([k, [r, f]]) => `<button class="chip ${RV.filtro === k ? 'ativo' : ''}" onclick="RV.filtro='${k}';telaRevisao()">${r} <span style="opacity:.6">${todos.filter(f).length}</span></button>`).join('')}</div>
-      ${vis.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center" class="small"><span class="muted">Nos ${vis.length} da lista:</span>
+      ${vis.length && RV.filtro !== 'fora' ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center" class="small"><span class="muted">Nos ${vis.length} da lista:</span>
         ${comSug ? `<button class="btn peq pri" onclick="rvAplicarTodas()">💡 Aplicar ${comSug} sugestões</button>` : ''}
         <select class="pill" onchange="if(this.value)rvLoteCat(this.value)"><option value="">Mesma categoria…</option>${catsDo('despesa').map(c => `<option>${esc(c)}</option>`).join('')}</select></div>` : ''}
     </div>
@@ -740,9 +772,17 @@ async function rvLoteCat(c) {
 }
 async function rvFora(i, nat) {
   const g = S._rvVis[i];
-  if (!confirm(`Tirar "${g.nome}" (${g.itens.length} lançamento(s), ${moeda(g.total)}) do controle pessoal? Os próximos extratos já vêm separados.`)) return;
+  if (!g.fora && !confirm(`Tirar "${g.nome}" (${g.itens.length} lançamento(s), ${moeda(g.total)}) do controle pessoal? Os próximos extratos já vêm separados. Dá para trazer de volta no filtro "Não é pessoal".`)) return;
   if (g.extrato) S.ajustes.regras[g.regra] = { fora: nat };
-  if (await removerTxns(g.itens)) { await salvarAjustes().catch(() => {}); toast('Fora do controle pessoal.'); telaRevisao(); }
+  if (g.fora) { const ant = g.itens.map(t => [t, t.natureza]); g.itens.forEach(t => { t.natureza = nat; });
+    try { await salvarFora(); await salvarAjustes(); } catch { ant.forEach(([t, n]) => { t.natureza = n; }); toast('Erro ao salvar.'); return; }
+    telaRevisao(); return; }
+  if (await moverParaFora(g.itens, nat)) { toast('Fora do controle pessoal.'); telaRevisao(); }
+}
+async function rvVoltar(i, el) {
+  const g = S._rvVis[i], c = await selectCategoria(el, g.tipo); if (!c) return;
+  if (g.extrato) S.ajustes.regras[g.regra] = { c };
+  if (await voltarParaPessoal(g.itens, c)) { await salvarAjustes().catch(() => {}); toast(`${g.itens.length} lançamento(s) de volta, em ${c}.`); telaRevisao(); }
 }
 async function rvRenomear(i) {
   const g = S._rvVis[i], n = titulo(espacos(prompt('Novo nome para estes lançamentos:', g.nome) || ''));
@@ -762,8 +802,7 @@ async function rvAplicarTodas() {
   if (cat.length && !(await rvMudar(cat, (t, g) => { t.category = g.sug.c; }, g => ({ c: g.sug.c })))) return;
   if (fora.length) {
     fora.forEach(g => { if (g.extrato) S.ajustes.regras[g.regra] = { fora: g.sug.fora }; });
-    if (!(await removerTxns(fora.flatMap(g => g.itens)))) return;
-    await salvarAjustes().catch(() => {});
+    for (const g of fora) if (!(await moverParaFora(g.itens, g.sug.fora))) return;
   }
   toast('Sugestões aplicadas.'); telaRevisao();
 }
