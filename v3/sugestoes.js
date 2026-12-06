@@ -13,7 +13,7 @@ const SUGESTOES = {
   "14cx5sq": {"fora":"terceiro"},
   "1gaefar": {"fora":"terceiro"},
   "13pnbzb": {"fora":"terceiro"},
-  "qqzesc": {"fora":"terceiro","p":1},
+  "qqzesc": {"fora":"empresa","d":"Devolução de Empréstimo","p":1},
   "il5ew": {"propria":1,"p":1},
   "cbhrim": {"propria":1,"p":1},
   "gaptv1": {"fora":"empresa","p":1},

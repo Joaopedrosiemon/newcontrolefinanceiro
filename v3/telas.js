@@ -770,7 +770,7 @@ function gruposExistentes() {
       if (sp.propria) g.sug = { propria: true, motivo: chat };
       else if (sp.c && g.fora) g.sug = { c: categoriaAtual(sp.c, g.tipo), d: sp.d, volta: true, motivo: chat };
       else if (sp.c && (categoriaAtual(sp.c, g.tipo) !== g.cat || (sp.d && sp.d !== g.nome))) g.sug = { c: categoriaAtual(sp.c, g.tipo), d: sp.d, motivo: chat };
-      else if (sp.fora && sp.fora !== g.fora) g.sug = { fora: sp.fora, motivo: chat };
+      else if (sp.fora && (sp.fora !== g.fora || (sp.d && sp.d !== g.nome))) g.sug = { fora: sp.fora, d: sp.d, motivo: chat };
       else if (sp.fora || sp.c) g.sug = null;
     }
     return g;
@@ -798,7 +798,7 @@ function telaRevisao() {
       <div class="grupo-l1"><div class="ico">${{ empresa: '💼', terceiro: '🔁', devolucao: '↩︎' }[g.fora] || '•'}</div>
         <div class="meio"><div class="grupo-nome">${esc(g.nome)}</div><div class="tiny">${g.itens.length > 1 ? g.itens.length + '× · ' : ''}fora do controle: ${{ empresa: 'da empresa (abate da receita da Imediata)', terceiro: 'de outra pessoa', devolucao: 'devolvido à conta salário (abate da receita)' }[g.fora] || g.fora}</div></div>
         <div class="dir num grupo-val" style="font-weight:600">${g.tipo === 'receita' ? '+' : ''}${moeda(g.total)}</div></div>
-      ${g.sug && !g.sug.volta ? `<div class="grupo-l2"><span class="small" style="color:var(--blue)">💡 ${g.sug.propria ? 'É sua outra conta: sai daqui' : g.sug.fora === 'empresa' ? 'É da empresa' : 'É de outra pessoa'}</span><span class="tiny">${esc(g.sug.motivo)}</span><button class="btn peq pri" onclick="rvAplicarSug(${i})">Aplicar</button></div>` : ''}
+      ${g.sug && !g.sug.volta ? `<div class="grupo-l2"><span class="small" style="color:var(--blue)">💡 ${g.sug.propria ? 'É sua outra conta: sai daqui' : g.sug.fora === 'empresa' ? 'É da empresa (abate da receita)' : 'É de outra pessoa'}${g.sug.d ? ` como "${esc(g.sug.d)}"` : ''}</span><span class="tiny">${esc(g.sug.motivo)}</span><button class="btn peq pri" onclick="rvAplicarSug(${i})">Aplicar</button></div>` : ''}
       ${g.sug?.volta ? `<div class="grupo-l2"><span class="small" style="color:var(--blue)">💡 É pessoal: <b>${esc(g.sug.c)}</b>${g.sug.d ? ` como "${esc(g.sug.d)}"` : ''}</span><span class="tiny">${esc(g.sug.motivo)}</span><button class="btn peq pri" onclick="rvAplicarSug(${i})">Aplicar</button></div>` : ''}
       <div class="grupo-l2">
         <select class="pill" onchange="rvVoltar(${i},this)" aria-label="Voltar para pessoal">${opcoesCat(g.tipo, '').replace('Escolher…', 'É pessoal → categoria…')}</select>
@@ -899,7 +899,7 @@ async function aplicarSugGrupo(g) {
   }
   if (s.fora) {
     if (g.extrato) S.ajustes.regras[g.regra] = { fora: s.fora };
-    if (g.fora) { const ant = g.itens.map(t => [t, t.natureza]); g.itens.forEach(t => { t.natureza = s.fora; }); try { await salvarFora(); await salvarAjustes(); } catch { ant.forEach(([t, n]) => { t.natureza = n; }); toast('Erro ao salvar.'); return false; } return true; }
+    if (g.fora) { const ant = g.itens.map(t => [t, t.natureza, t.description]); g.itens.forEach(t => { t.natureza = s.fora; if (s.d) t.description = s.d; }); try { await salvarFora(); await salvarAjustes(); } catch { ant.forEach(([t, n, d]) => { t.natureza = n; t.description = d; }); toast('Erro ao salvar.'); return false; } return true; }
     return moverParaFora(g.itens, s.fora).then(ok => ok && salvarAjustes().then(() => true, () => true));
   }
   if (!s.c) return true;
