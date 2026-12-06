@@ -501,6 +501,7 @@ const PISTAS_COLUNA = {
   categoria: ['categoria', 'category'],
   tipo: ['tipo'], fonte: ['fonte'], status: ['status'], parcela: ['parcela'], id_compra: ['id compra'],
   identificador: ['identificador', 'id', 'fitid', 'id transacao'],
+  apelido: ['nome no cartao', 'apelido', 'apelido do cartao'],
 };
 const normCab = s => _normalizeKey(s).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 function acharColuna(cab, chave) {
@@ -580,6 +581,7 @@ function linhasDoCSV() {
     const descricao = r[col.descricao] || '';
     if (!data || isNaN(valor) || valor === 0 || !descricao) continue;
     const b = { data, descricao, valor, idExterno: col.identificador >= 0 ? r[col.identificador] || '' : '' };
+    if (col.apelido >= 0 && r[col.apelido]) b.apelido = r[col.apelido];
     if (imp.csv.proprio) {
       const tipo = (r[col.tipo] || '').toLowerCase();
       b.tipo = tipo === 'receita' ? 'receita' : 'despesa';
@@ -606,7 +608,7 @@ const PALAVRAS_CATEGORIA = [
   [/uber|\b99\b|99 ?(app|pop|taxi|ride)|\bcabify\b/, 'Uber'],
   [/ifood|\bifd\b|rappi|restaurante|lanchonete|padaria|pizza|burger|hamburg|mc ?donald|subway|\bcafe\b|acai|sorvete|supermercado|mercadinho|pronto mercado|atacad|assai|carrefour|pao de acucar|churrasc|\bbar\b|lanche|cacau show|bacio di latte|parrileiro/, 'Alimentação'],
   [/farmacia|drogaria|drogasil|pague menos|extra ?farma|\braia\b/, 'Remédio'],
-  [/netflix|spotify|youtube|google one|apple ?com|icloud|openai|chatgpt|anthropic|claude|cursor|prime video|disney|\bhbo\b|deezer|canva|notion|bolt|globo|tinder|vivo (easy|lite)|produtosuol/, 'Assinaturas'],
+  [/netflix|spotify|youtube|google\W*one|apple ?com|icloud|openai|chatgpt|anthropic|claude|cursor|prime video|disney|\bhbo\b|deezer|canva|notion|bolt|globo|tinder|vivo (easy|lite)|produtosuol/, 'Assinaturas'],
   [/hostinger|hostgator|vercel|godaddy|registro ?br|digitalocean|amazon web|\baws\b|contabo|hetzner|locaweb|google ads|facebk|meta ads/, 'Negócios'],
   [/posto|combustivel|\bshell\b|ipiranga|petrobras|estacionamento|pedagio|zona azul/, 'Transporte'],
   [/barbearia|barber/, 'Barbearia'],
@@ -615,7 +617,7 @@ const PALAVRAS_CATEGORIA = [
   [/clinica|laboratorio|hospital|consulta|exame|unimed|hapvida/, 'Saúde'],
   [/aluguel|condominio|\benel\b|cagece|internet/, 'Moradia'],
   [/faculdade|udemy|alura|rocketseat|livraria|kiwify|hotmart|editora/, 'Estudos'],
-  [/mercado ?livre|magalu|amazon|shopee|temu|shein|aliexpress|zara|renner|riachuelo/, 'Bens Materiais'],
+  [/mercado ?livre|mercado\W*mercadol|magalu|amazon|shopee|temu|shein|aliexpress|zara|renner|riachuelo/, 'Bens Materiais'],
 ];
 
 // Tira do texto do banco o que não ajuda: "Compra no débito - ", CPF, banco, agência...
@@ -630,6 +632,15 @@ function limparDescricaoBanco(s) {
   if ((m = t.match(/^(?:Compra no d[ée]bito|Compra no cr[ée]dito|Compra|Pagamento de boleto efetuado|Pagamento efetuado)\s*-\s*(.+)$/i))) return { limpa: m[1].trim(), pessoa: '', estorno };
   return { limpa: t, pessoa: '', estorno };
 }
+// O que não é pessoal fica fora do controle: gasto ou receita da empresa, ou dinheiro de outra pessoa que só passou pela conta
+const NATUREZAS = { empresa: 'Empresa', terceiro: 'De terceiro' };
+const NOTA_NATUREZA = { empresa: 'Da empresa: fica fora do controle pessoal', terceiro: 'De outra pessoa: só passou pela conta' };
+function aplicarNatureza(l, nat) {
+  l.natureza = nat || '';
+  if (nat) { l.situacao = 'fora'; l.incluir = false; l.nota = NOTA_NATUREZA[nat]; }
+  else if (l.situacao === 'fora') { l.situacao = 'novo'; l.incluir = true; l.nota = ''; }
+}
+
 function ehMeuNome(pessoa) {
   const p = _normalizeKey(pessoa);
   return !!p && (ajustes.meusNomes || []).some(n => { const k = _normalizeKey(n); return k.length >= 5 && p.startsWith(k); });
@@ -738,7 +749,7 @@ function classificarImportacao() {
     const nd = _normalizeKey(descricao);
     const tipo = b.tipo || (cartao ? (b.valor >= 0 ? 'despesa' : 'receita') : (b.valor < 0 ? 'despesa' : 'receita'));
     const l = {
-      k, incluir: true, data: b.data, descricaoOriginal: b.descricao, descricaoBase: descricao, descricao: proprio ? descricao : _toTitlePt(descricao),
+      k, incluir: true, natureza: '', apelido: b.apelido || '', data: b.data, descricaoOriginal: b.descricao, descricaoBase: descricao, descricao: proprio ? descricao : _toTitlePt(descricao),
       valor: r2(Math.abs(b.valor)), tipo, fonte, installment, idExterno: b.idExterno || '', estorno: limpo.estorno,
       categoria: '', motivo: '', situacao: 'novo', nota: '', fatura: '', status: b.status || null, purchase_id: b.purchase_id || null,
     };
@@ -762,6 +773,9 @@ function classificarImportacao() {
     } else if (!proprio && RE_PAGAMENTO_FATURA.test(nd)) {
       l.situacao = 'pagamento'; l.incluir = false;
       l.nota = cartao ? 'Pagamento da fatura: não é gasto' : 'Pagamento de fatura: as compras já contam no cartão';
+    } else if (!proprio) {
+      const regra = ajustes.regras[tipo + '|' + chaveDesc(descricao)];
+      if (regra && NATUREZAS[regra.fora]) { aplicarNatureza(l, regra.fora); l.motivo = 'você já marcou assim'; }
     }
     return l;
   });
@@ -784,7 +798,7 @@ function casarEstornos(linhas) {
   estornos.forEach(e => {
     const de = parseDate(e.data);
     const igual = c => Math.abs(c.valor - e.valor) < 0.005;
-    const cands = linhas.filter(c => c !== e && !usadas.has(c) && c.tipo === 'despesa' && c.situacao === 'novo' && chave(c) === chave(e)
+    const cands = linhas.filter(c => c !== e && !usadas.has(c) && c.tipo === 'despesa' && (c.situacao === 'novo' || c.situacao === 'fora') && chave(c) === chave(e)
       && c.valor >= e.valor - 0.005 && parseDate(c.data) <= de && de - parseDate(c.data) <= 31 * 86400000)
       .sort((a, b) => (igual(a) ? 0 : 1) - (igual(b) ? 0 : 1) || parseDate(b.data) - parseDate(a.data));
     const c = cands[0];
@@ -794,6 +808,7 @@ function casarEstornos(linhas) {
       return;
     }
     usadas.add(c);
+    if (c.situacao === 'fora') { aplicarNatureza(e, c.natureza); e.nota = `Estorno de compra que não é pessoal (${c.data})`; return; }
     e.situacao = 'estornada'; e.incluir = false;
     if (igual(c)) {
       c.situacao = 'estornada'; c.incluir = false;
@@ -828,7 +843,10 @@ function preservarEdicoes(fn) {
   fn();
   imp.linhas.forEach(l => {
     const a = antes.get(l.k);
-    if (a) { l.categoria = a.categoria; l.descricao = a.descricao; l.tipo = a.tipo; l.editada = true; }
+    if (a) {
+      l.categoria = a.categoria; l.descricao = a.descricao; l.tipo = a.tipo; l.editada = true;
+      if (a.naturezaEditada) { aplicarNatureza(l, a.natureza); l.naturezaEditada = true; }
+    }
   });
 }
 
@@ -836,7 +854,11 @@ function editarLinhaImp(k, campo, valor) {
   const l = imp.linhas.find(x => x.k === k);
   if (!l) return;
   if (campo === 'incluir') l.incluir = valor;
-  else {
+  else if (campo === 'natureza') {
+    aplicarNatureza(l, valor);
+    l.naturezaEditada = true; l.editada = true; l.motivo = '';
+    desenharImportacao(); return;
+  } else {
     l.editada = true;
     if (campo === 'valor') l.valor = r2(Math.abs(parseFloat(valor) || 0));
     else if (campo === 'tipo') { l.tipo = valor; if (!getCats(valor).includes(l.categoria)) l.categoria = ''; desenharImportacao(); return; }
@@ -865,11 +887,13 @@ function desenharRodapeImp() {
   const desp = sel.filter(l => l.tipo === 'despesa').reduce((s, l) => s + l.valor, 0);
   const rec = sel.filter(l => l.tipo === 'receita').reduce((s, l) => s + l.valor, 0);
   const semCat = sel.filter(l => !l.categoria).length;
+  const fora = imp.linhas.filter(l => l.situacao === 'fora');
+  const marcadas = imp.linhas.some(l => l.naturezaEditada);
   el.innerHTML = `
-    <span><b>${sel.length}</b> para importar · despesas ${fmtCurrency(desp)} · receitas ${fmtCurrency(rec)}${semCat ? ` · <span class="val-neg">${semCat} sem categoria</span>` : ''}</span>
+    <span><b>${sel.length}</b> para importar · despesas ${fmtCurrency(desp)} · receitas ${fmtCurrency(rec)}${semCat ? ` · <span class="val-neg">${semCat} sem categoria</span>` : ''}${fora.length ? ` · ${fora.length} fora (empresa ou terceiro)` : ''}</span>
     <label class="imp-lembrar"><input type="checkbox" ${imp.lembrar ? 'checked' : ''} onchange="imp.lembrar=this.checked"/> Lembrar categoria e nome para os próximos extratos</label>
     <button class="btn btn-outline btn-sm" onclick="fecharImportacao()">Cancelar</button>
-    <button class="btn btn-primary" onclick="confirmarImportacao()" ${sel.length ? '' : 'disabled'}>Importar ${sel.length}</button>`;
+    <button class="btn btn-primary" onclick="confirmarImportacao()" ${sel.length || marcadas ? '' : 'disabled'}>${sel.length ? `Importar ${sel.length}` : 'Salvar marcações'}</button>`;
 }
 
 function desenharImportacao() {
@@ -912,7 +936,8 @@ function desenharImportacao() {
     const todasCats = [...new Set([...CATEGORIES_DESPESA, ...CATEGORIES_RECEITA])].sort();
     const SIT = { novo: '', existe: '<span class="imp-sit imp-sit-existe">já lançado</span>', talvez: '<span class="imp-sit imp-sit-existe">talvez já lançado</span>',
       pagamento: '<span class="imp-sit imp-sit-pag">pagamento de fatura</span>', propria: '<span class="imp-sit imp-sit-pag">entre suas contas</span>',
-      estornada: '<span class="imp-sit imp-sit-pag">estorno</span>' };
+      estornada: '<span class="imp-sit imp-sit-pag">estorno</span>', fora: '<span class="imp-sit imp-sit-fora">não é pessoal</span>' };
+    const podeMarcar = l => !imp.csv?.proprio && (l.situacao === 'novo' || l.situacao === 'fora' || l.situacao === 'talvez');
     tabela = `
       <div class="imp-lote">
         <button class="btn btn-outline btn-sm" onclick="marcarTodasImp(true)">Marcar todos os novos</button>
@@ -922,7 +947,7 @@ function desenharImportacao() {
         <button class="btn btn-outline btn-sm" onclick="aplicarCategoriaImp()">Aplicar</button>
       </div>
       <div class="table-wrap imp-wrap"><table id="imp-tabela"><thead><tr>
-        <th></th><th>Data</th><th>Descrição</th><th>Categoria</th><th>Tipo</th><th style="text-align:right">Valor</th>${cartao ? '<th>Fatura</th>' : ''}<th>Obs.</th>
+        <th></th><th>Data</th><th>Descrição</th><th>Categoria</th><th>Tipo</th><th style="text-align:right">Valor</th>${cartao ? '<th>Fatura</th>' : ''}<th>De quem é</th><th>Obs.</th>
       </tr></thead><tbody>
       ${imp.linhas.map(l => `<tr data-k="${l.k}" class="${l.incluir ? '' : 'imp-fora'} ${l.incluir && !l.categoria ? 'imp-semcat' : ''}">
         <td><input type="checkbox" ${l.incluir ? 'checked' : ''} onchange="editarLinhaImp(${l.k},'incluir',this.checked)"/></td>
@@ -938,7 +963,10 @@ function desenharImportacao() {
           <option value="receita" ${l.tipo === 'receita' ? 'selected' : ''}>${cartao ? 'Estorno' : 'Receita'}</option></select></td>
         <td style="text-align:right"><input class="rv-in rv-valor" type="number" step="0.01" value="${l.valor}" onchange="editarLinhaImp(${l.k},'valor',this.value)"/></td>
         ${cartao ? `<td style="white-space:nowrap;font-size:12px">${l.fatura ? nomeFatura(l.fatura) : nomeFatura(faturaPelaData(cartao, l.data))}</td>` : ''}
-        <td style="font-size:12px;color:var(--text-2)">${SIT[l.situacao]} ${esc(l.nota)}</td>
+        <td>${podeMarcar(l) ? `<select class="rv-in imp-nat imp-nat-${l.natureza || 'pessoal'}" onchange="editarLinhaImp(${l.k},'natureza',this.value)">
+          <option value="" ${l.natureza ? '' : 'selected'}>Pessoal</option>
+          ${Object.entries(NATUREZAS).map(([v, r]) => `<option value="${v}" ${l.natureza === v ? 'selected' : ''}>${r}</option>`).join('')}</select>` : ''}</td>
+        <td style="font-size:12px;color:var(--text-2)">${SIT[l.situacao]} ${esc(l.nota)}${l.apelido ? ` <span class="imp-apelido">cartão ${esc(l.apelido)}</span>` : ''}</td>
       </tr>`).join('')}
       </tbody></table></div>
       <div class="imp-rodape" id="imp-rodape"></div>`;
@@ -950,6 +978,8 @@ function desenharImportacao() {
 async function confirmarImportacao() {
   const sel = imp.linhas.filter(l => l.incluir);
   const semCat = sel.filter(l => !l.categoria);
+  const marcadas = imp.linhas.filter(l => l.naturezaEditada);
+  if (!sel.length && !marcadas.length) return;
   if (semCat.length) {
     showToast(`Escolha a categoria de ${semCat.length} linha(s) (em amarelo) ou desmarque.`, 'error');
     document.querySelector('#imp-tabela tr.imp-semcat')?.scrollIntoView({ block: 'center' });
@@ -981,6 +1011,16 @@ async function confirmarImportacao() {
       ajustes.regras[l.tipo + '|' + k] = regra;
     });
   }
+  // "Empresa" e "De terceiro" valem para os próximos extratos (sempre: é isso que poupa trabalho)
+  if (!imp.csv?.proprio) {
+    marcadas.forEach(l => {
+      const k = chaveDesc(l.descricaoBase);
+      if (!k) return;
+      const chave = l.tipo + '|' + k;
+      if (l.natureza) ajustes.regras[chave] = { fora: l.natureza };
+      else if (ajustes.regras[chave]?.fora) delete ajustes.regras[chave];
+    });
+  }
 
   const antes = allTxns.length;
   allTxns.push(...novos);
@@ -993,9 +1033,10 @@ async function confirmarImportacao() {
     showToast('Erro ao salvar. Tente novamente.', 'error');
     return;
   }
+  const nFora = imp.linhas.filter(l => l.situacao === 'fora').length;
   fecharImportacao();
   atualizarTelas();
-  showToast(`${novos.length} lançamentos importados.`, 'success');
+  showToast(`${novos.length} lançamentos importados${nFora ? ` · ${nFora} ficaram fora (empresa ou terceiro)` : ''}.`, 'success');
 }
 
 // ---------------------------------------------------------------------
