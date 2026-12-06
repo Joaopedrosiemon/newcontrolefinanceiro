@@ -517,13 +517,13 @@ function formLancamento(t, novo) {
     <div class="dupla"><div class="campo"><label>Categoria</label><select class="inp" id="f-cat" onchange="selectCategoria(this,$('#f-tipo').dataset.v)">${opcoesCat(t.type, t.category)}</select></div>
       <div class="campo"><label>Data</label><input class="inp" type="date" id="f-data" value="${isoDe(t.date || hojeStr())}"/></div></div>
     <div class="dupla"><div class="campo"><label>De onde saiu</label><select class="inp" id="f-fonte">${opcoesFonte(t.source || '')}</select></div>
-      ${novo ? `<div class="campo" id="f-parc-campo"><label>Parcelas</label><input class="inp" type="number" min="1" max="48" id="f-parc" value="1"/></div>`
+      ${novo ? ''
         : `<div class="campo"><label>Situação</label><select class="inp" id="f-status"><option value="efetivado" ${efetivado(t) ? 'selected' : ''}>Efetivado</option><option value="pendente" ${efetivado(t) ? '' : 'selected'}>Pendente</option></select></div>`}</div>
   </div>`;
 }
 function abrirNovoLancamento() {
   abrirFolha('Novo lançamento', formLancamento({ type: 'despesa', date: hojeStr() }, true) +
-    `<p class="tiny" style="margin-top:12px">Para o que não aparece no extrato: dinheiro vivo, vale-refeição, uma compra parcelada que ainda não chegou.</p>`,
+    `<p class="tiny" style="margin-top:12px">Só para o que não aparece em nenhum extrato, como dinheiro vivo. O resto vem do banco.</p>`,
     { acao: `<button class="link-btn" style="font-weight:600" onclick="salvarNovo()">Adicionar</button>` });
   setTimeout(() => $('#f-valor')?.focus(), 250);
 }
