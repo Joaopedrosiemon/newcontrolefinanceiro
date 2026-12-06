@@ -35,7 +35,7 @@ function telaInicio() {
   const hoje = new Date(), mes = chaveHoje();
   const ini = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
   const l = noIntervalo(ini, hoje);
-  const gasto = somar(l, 'despesa'), rec = somar(l, 'receita');
+  const RL = receitaEntre(ini, hoje, l), gasto = somar(l, 'despesa'), rec = RL.liquida;
   const lims = limites(), limTot = Object.values(lims).reduce((a, b) => a + (+b || 0), 0);
   const diasMes = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate();
   const proj = hoje.getDate() >= 3 ? gasto / hoje.getDate() * diasMes : null;
@@ -163,7 +163,7 @@ function resumo12(fimK) {
   for (let i = 11; i >= 0; i--) {
     const k = somarMeses(fimK, -i), [y, m] = k.split('-').map(Number);
     const l = noIntervalo(new Date(y, m - 1, 1), new Date(y, m, 0));
-    meses.push({ k, rec: somar(l, 'receita'), gasto: somar(l, 'despesa'), inv: investidoEntre(new Date(y, m - 1, 1), new Date(y, m, 0)), vazio: !com.has(k), parcial: k === chaveHoje() });
+    meses.push({ k, rec: receitaEntre(new Date(y, m - 1, 1), new Date(y, m, 0), l).liquida, gasto: somar(l, 'despesa'), inv: investidoEntre(new Date(y, m - 1, 1), new Date(y, m, 0)), vazio: !com.has(k), parcial: k === chaveHoje() });
   }
   const ok = meses.filter(x => !x.vazio);
   const rec = r2(ok.reduce((a, x) => a + x.rec, 0)), gasto = r2(ok.reduce((a, x) => a + x.gasto, 0));
@@ -215,7 +215,7 @@ function telaAnalise() {
   if (S.ana.revisao) { telaRevisao(); return; }
   const a = S.ana, P = periodoAnalise();
   const l = noIntervalo(P.ini, P.fim), lp = noIntervalo(P.pIni, P.pFim);
-  const gasto = somar(l, 'despesa'), rec = somar(l, 'receita'), gastoAnt = somar(lp, 'despesa');
+  const RL = receitaEntre(P.ini, P.fim, l), gasto = somar(l, 'despesa'), rec = RL.liquida, gastoAnt = somar(lp, 'despesa');
   const dias = Math.round((P.fim - P.ini) / 86400000) + 1;
   const varPct = gastoAnt > 0 ? (gasto - gastoAnt) / gastoAnt * 100 : null;
   const semDadosAnt = !lp.length;
@@ -272,10 +272,16 @@ function telaAnalise() {
     <div class="kpis">
       <div class="kpi"><div class="kpi-rot">Gastos</div><div class="kpi-val num">${moeda0(gasto)}</div>
         <div class="kpi-sub">${varPct === null ? (semDadosAnt ? 'sem dados no período anterior' : '—') : `<span class="${varPct > 0 ? 'neg' : 'pos'}">${varPct > 0 ? '▲' : '▼'} ${Math.abs(Math.round(varPct))}%</span> vs período anterior`}</div></div>
-      <div class="kpi"><div class="kpi-rot">Receitas</div><div class="kpi-val num pos">${moeda0(rec)}</div><div class="kpi-sub">${l.filter(t => t.type === 'receita').length} entradas</div></div>
+      <div class="kpi"><div class="kpi-rot">Receitas líquidas</div><div class="kpi-val num pos">${moeda0(rec)}</div><div class="kpi-sub">${RL.total ? `entrou ${moeda0(RL.bruta)} − ${moeda0(RL.total)} abatidos` : `${l.filter(t => t.type === 'receita').length} entradas`}</div></div>
       <div class="kpi"><div class="kpi-rot">Sobra</div><div class="kpi-val num ${rec - gasto >= 0 ? 'pos' : 'neg'}">${moeda0(rec - gasto)}</div><div class="kpi-sub">receitas − gastos</div></div>
       <div class="kpi"><div class="kpi-rot">Média por dia</div><div class="kpi-val num">${moeda0(gasto / dias)}</div><div class="kpi-sub">${dias} dias</div></div>
     </div>
+    ${rec || RL.bruta ? `<div class="tiny" style="margin:10px 4px 0">De onde veio: ${(() => {
+      const por = {}; l.filter(t => t.type === 'receita').forEach(t => { por[t.category || 'Outros'] = (por[t.category || 'Outros'] || 0) + t.value; });
+      const imed = categoriaAtual('Imediata Planejados', 'receita'), sal = categoriaAtual('GMAD', 'receita');
+      if (RL.empresa) por[imed] = (por[imed] || 0) - RL.empresa; if (RL.devolucao) por[sal] = (por[sal] || 0) - RL.devolucao;
+      return Object.entries(por).filter(([, v]) => Math.abs(v) >= 1).sort((x, y) => y[1] - x[1]).map(([c, v]) => `${esc(c)} <b class="num">${moeda0(v)}</b>${c === imed && RL.empresa ? ` <span class="muted">(já sem ${moeda0(RL.empresa)} de custos da empresa)</span>` : ''}${c === sal && RL.devolucao ? ` <span class="muted">(já sem ${moeda0(RL.devolucao)} devolvidos)</span>` : ''}`).join(' · ');
+    })()}</div>` : ''}
     ${investidoEntre(P.ini, P.fim) ? `<div class="tiny" style="margin:10px 4px 0">Fora dos gastos pessoais: <b class="num">${moeda(investidoEntre(P.ini, P.fim))}</b> em ${esc(catsFora().filter(c => catsDo('despesa').includes(c)).join(', ') || catsFora().join(', '))} (investimento). <button class="link-btn small" style="padding:0" onclick="abrirCategorias()">Mudar</button></div>` : ''}
     <div class="grid" style="margin-top:16px">
       <div class="card c12"><div class="card-tit"><h3>${a.modo === 'ano' ? 'Gastos por mês' : 'Ritmo do gasto'}</h3><span class="tiny">${a.modo === 'ano' ? '' : 'acumulado no período'}</span></div>
@@ -789,8 +795,8 @@ function telaRevisao() {
   const linha = (g, i) => {
     const s = g.sug, aberto = RV.aberto === g.chave;
     if (g.fora) return `<div class="grupo fora">
-      <div class="grupo-l1"><div class="ico">${g.fora === 'empresa' ? '💼' : '🔁'}</div>
-        <div class="meio"><div class="grupo-nome">${esc(g.nome)}</div><div class="tiny">${g.itens.length > 1 ? g.itens.length + '× · ' : ''}fora do controle: ${g.fora === 'empresa' ? 'da empresa' : 'de outra pessoa'}</div></div>
+      <div class="grupo-l1"><div class="ico">${{ empresa: '💼', terceiro: '🔁', devolucao: '↩︎' }[g.fora] || '•'}</div>
+        <div class="meio"><div class="grupo-nome">${esc(g.nome)}</div><div class="tiny">${g.itens.length > 1 ? g.itens.length + '× · ' : ''}fora do controle: ${{ empresa: 'da empresa (abate da receita da Imediata)', terceiro: 'de outra pessoa', devolucao: 'devolvido à conta salário (abate da receita)' }[g.fora] || g.fora}</div></div>
         <div class="dir num grupo-val" style="font-weight:600">${g.tipo === 'receita' ? '+' : ''}${moeda(g.total)}</div></div>
       ${g.sug && !g.sug.volta ? `<div class="grupo-l2"><span class="small" style="color:var(--blue)">💡 ${g.sug.propria ? 'É sua outra conta: sai daqui' : g.sug.fora === 'empresa' ? 'É da empresa' : 'É de outra pessoa'}</span><span class="tiny">${esc(g.sug.motivo)}</span><button class="btn peq pri" onclick="rvAplicarSug(${i})">Aplicar</button></div>` : ''}
       ${g.sug?.volta ? `<div class="grupo-l2"><span class="small" style="color:var(--blue)">💡 É pessoal: <b>${esc(g.sug.c)}</b>${g.sug.d ? ` como "${esc(g.sug.d)}"` : ''}</span><span class="tiny">${esc(g.sug.motivo)}</span><button class="btn peq pri" onclick="rvAplicarSug(${i})">Aplicar</button></div>` : ''}

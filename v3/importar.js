@@ -184,7 +184,7 @@ function sugerirCategoriaBruta(desc, tipo, ind) {
   for (const [re, c] of PALAVRAS_CATEGORIA) if (re.test(nd) && cats.includes(c)) return { categoria: c, descricao: '', motivo: 'pelo nome no extrato' };
   return { categoria: '', descricao: '', motivo: '' };
 }
-const NOTA_NATUREZA = { empresa: 'da empresa', terceiro: 'de outra pessoa' };
+const NOTA_NATUREZA = { empresa: 'da empresa: abate da receita da Imediata', terceiro: 'de outra pessoa', devolucao: 'voltou para a conta salário: abate da receita' };
 function aplicarNatureza(l, nat) {
   l.natureza = nat || '';
   if (nat) { l.situacao = 'fora'; l.incluir = false; }
@@ -207,7 +207,11 @@ function casarEstornos(linhas) {
       .sort((a, b) => (igual(a) ? 0 : 1) - (igual(b) ? 0 : 1) || parseDate(b.data) - parseDate(a.data))[0];
     if (!c) { e.nota = e.estorno ? 'estorno sem a compra neste arquivo' : 'estorno ou crédito'; if (!e.categoria) { e.categoria = 'Outros'; e.motivo = 'estorno'; } return; }
     usadas.add(c);
-    if (c.situacao === 'fora') { e.situacao = 'estornada'; e.incluir = false; e.nota = 'estorno de compra que não é pessoal'; return; }
+    if (c.situacao === 'fora') {
+      e.situacao = 'estornada'; e.incluir = false; e.nota = 'estorno de compra que não é pessoal';
+      if (igual(c)) { c.situacao = 'estornada'; c.natureza = ''; c.nota = `devolvida em ${e.data.slice(0, 5)}`; } else { c.valor = r2(c.valor - e.valor); c.nota = `já com o estorno de ${moeda(e.valor)}`; }
+      return;
+    }
     e.situacao = 'estornada'; e.incluir = false;
     if (igual(c)) { c.situacao = 'estornada'; c.incluir = false; c.nota = `devolvida em ${e.data.slice(0, 5)}`; e.nota = `devolve a compra de ${c.data.slice(0, 5)}`; }
     else { c.valorCheio = c.valor; c.valor = r2(c.valor - e.valor); c.nota = `já com o estorno de ${moeda(e.valor)}`; e.nota = `abatido da compra de ${c.data.slice(0, 5)}`; }
@@ -232,6 +236,9 @@ function classificar() {
     else { const s = sugerirCategoria(desc, tipo, ind); l.categoria = s.categoria; l.motivo = s.motivo; if (s.descricao) l.descricao = s.descricao; }
     if (limpo.pessoa && ehMeuNome(limpo.pessoa) && tipo === 'receita' && S.ajustes.entradaPropriaReceita !== false) {
       l.descricao = l.descricaoBase = 'Transferência da Conta Salário'; l.categoria = categoriaAtual('GMAD', 'receita'); l.motivo = 'dinheiro que veio da sua conta salário';
+    }
+    else if (limpo.pessoa && ehMeuNome(limpo.pessoa) && tipo === 'despesa' && S.ajustes.entradaPropriaReceita !== false) {
+      l.descricao = l.descricaoBase = 'Transferência para a Conta Salário'; aplicarNatureza(l, 'devolucao'); l.motivo = 'devolvido à conta salário';
     }
     else if (limpo.pessoa && ehMeuNome(limpo.pessoa)) { l.situacao = 'propria'; l.incluir = false; l.nota = 'entre suas contas'; }
     else if (!proprio && RE_PAGAMENTO_FATURA.test(chaveTexto(desc))) { l.situacao = 'pagamento'; l.incluir = false; l.nota = cartao ? 'pagamento da fatura' : 'pagamento de fatura: as compras já contam no cartão'; }

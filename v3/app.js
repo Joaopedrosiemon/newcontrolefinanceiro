@@ -213,6 +213,17 @@ function porCategoria(l) {
   const o = {}; l.filter(t => t.type === 'despesa').forEach(t => { const c = t.category || 'Sem categoria'; o[c] = (o[c] || 0) + t.value; });
   return Object.entries(o).sort((a, b) => b[1] - a[1]);
 }
+// Receita líquida: do que entrou, abate os custos da empresa pagos com esse dinheiro (natureza "empresa")
+// e o que você devolveu para a conta salário (natureza "devolucao"). "De terceiro" não abate: entra e sai fora.
+function abatimentosEntre(ini, fim) {
+  const a = inicioDia(ini), b = inicioDia(fim), o = { empresa: 0, devolucao: 0 };
+  S.fora.forEach(t => { const d = inicioDia(parseDate(t.date)); if (t.type === 'despesa' && d >= a && d <= b && t.natureza in o) o[t.natureza] += t.value; });
+  return { empresa: r2(o.empresa), devolucao: r2(o.devolucao), total: r2(o.empresa + o.devolucao) };
+}
+function receitaEntre(ini, fim, lista) {
+  const bruta = somar(lista || noIntervalo(ini, fim), 'receita'), ab = abatimentosEntre(ini, fim);
+  return { bruta, ...ab, liquida: r2(bruta - ab.total) };
+}
 function mesesComDados() {
   const s = new Set(); S.txns.forEach(t => { if (conta(t)) s.add(chaveDaData(t.date)); }); return s;
 }
